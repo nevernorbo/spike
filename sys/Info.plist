@@ -4,6 +4,7 @@
 <key>CFBundleName</key><string>Spike</string>
 <key>CFBundleIdentifier</key><string>com.github.nevernorbo.spike</string>
 <key>CFBundleExecutable</key><string>spike</string>
+<key>CFBundleIconFile</key><string>spike</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>

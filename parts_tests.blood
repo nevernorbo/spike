@@ -148,11 +148,3 @@ test "the installer knows itself by its name" {
     assert is_setup("C:\\Users\\x\\Downloads\\Spike-Setup (1).exe")
     assert !is_setup("C:\\setup\\spike.exe")
 }
-
-fn int_at(f: Vec<u8>, at: u64) -> u64 { f[at].to_u64() + f[at + 1].to_u64() * 256 + f[at + 2].to_u64() * 65536 }
-
-test "the icon file is as long as it says" {
-    let f = icon_file()
-    let last = 6 + 3 * 16
-    assert int_at(f, last + 8) + int_at(f, last + 12) == f.len()
-}

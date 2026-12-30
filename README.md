@@ -6,16 +6,20 @@ Press a key, speak, and the words appear where your cursor is. No window, no pop
 - **Works offline:** once a language has been downloaded, it no longer needs internet.
 - **Written in [Blood](https://github.com/anomalyco/blood)**, with one small C file per system for what only the system can do.
 
-## Install it on Windows
+## Get it
 
-Run `spike-setup.exe`. It asks once, needs no administrator rights, and puts Spike in the Start menu. From then on Spike starts when you sign in.
+- **[Download for Windows](https://github.com/nevernorbo/spike/releases/latest/download/spike-setup.exe)** (10 and 11)
+- **[Download for Mac](https://github.com/nevernorbo/spike/releases/latest/download/Spike.dmg)** (Apple Silicon, macOS 15 or newer)
+- Linux: [build it](#build-it)
+
+**Windows:** open `spike-setup.exe` and click Yes. It needs no administrator rights, puts Spike in the Start menu, and starts it when you sign in.
 You can turn that off in Windows' Settings, under Apps, Startup. Running a newer `spike-setup.exe` updates Spike.
+Windows may warn that it doesn't know the program, because it isn't signed. Click "More info" and then "Run anyway".
 
-Windows may warn that it doesn't know the program, because it isn't signed. Pick "More info" and then "Run anyway".
+**Mac:** open `Spike.dmg` and drag Spike to Applications. macOS refuses to open it the first time, because it isn't signed.
+Close that message, go to System Settings, Privacy & Security, scroll down and click "Open Anyway". Then allow Accessibility and the microphone.
 
-To remove Spike, use Windows' list of installed apps. That also deletes the speech models, but keeps your settings.
-
-`spike.exe` is the same program, and also works without installing.
+To remove Spike on Windows, use its list of installed apps. That also deletes the speech models, but keeps your settings.
 
 ## Use it
 
@@ -30,7 +34,7 @@ The first time you use a language, its model is downloaded: 30 to 40 MB, from Hu
 | Linux, X11 | Everything |
 | Linux, Wayland: Hyprland, Sway and others with the virtual keyboard protocol | Typing. Let your desktop run `spike toggle` for a key of your choice, such as `bind = SUPER, H, exec, spike toggle` in Hyprland. |
 | Linux, GNOME on Wayland | Only typing into X11 programs |
-| macOS 15 on Apple Silicon | Builds, but nobody has tried it yet. Allow Spike to use the microphone and Accessibility. |
+| macOS 15 on Apple Silicon | New, and little used so far. Allow Spike to use the microphone and Accessibility. |
 
 The icon on Linux needs a panel that shows tray icons: KDE, Waybar, or GNOME with the AppIndicator extension.
 
@@ -64,6 +68,8 @@ Rust is needed for tinyasr. If you don't have it, `build.sh` puts it in `.tools/
 blood test
 dist/spike hear recording.wav   # try it on a recording
 ```
+
+A tag such as `v0.1.0` makes GitHub build and publish a release. Change the version in `package.blood`, `sys/Info.plist` and `sys/win.c` first.
 
 ## Where things are
 

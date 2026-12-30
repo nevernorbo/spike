@@ -338,14 +338,13 @@ static bool link_path(wchar_t *out) {
     CoTaskMemFree(menu);
     return ok;
 }
-static bool add_link(const wchar_t *exe, const wchar_t *ico) {
+static bool add_link(const wchar_t *exe) {
     wchar_t at[LONG_PATH];
     IShellLinkW *l = NULL;
     IPersistFile *f = NULL;
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     if (!link_path(at) || FAILED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, &IID_IShellLinkW, (void **)&l))) return false;
     l->lpVtbl->SetPath(l, exe);
-    l->lpVtbl->SetIconLocation(l, ico, 0);
     l->lpVtbl->SetDescription(l, L"Types what you say");
     bool ok = SUCCEEDED(l->lpVtbl->QueryInterface(l, &IID_IPersistFile, (void **)&f)) && SUCCEEDED(f->lpVtbl->Save(f, at, TRUE));
     if (f) f->lpVtbl->Release(f);
@@ -353,12 +352,11 @@ static bool add_link(const wchar_t *exe, const wchar_t *ico) {
     return ok;
 }
 bool spike_install(const uint8_t *folder, size_t size) {
-    wchar_t dir[512], self[LONG_PATH], exe[LONG_PATH], old[LONG_PATH], ico[LONG_PATH], text[LONG_PATH];
+    wchar_t dir[512], self[LONG_PATH], exe[LONG_PATH], old[LONG_PATH], text[LONG_PATH];
     widen(folder, size, dir, 512);
     GetModuleFileNameW(NULL, self, LONG_PATH);
     swprintf(exe, LONG_PATH, L"%ls\\spike.exe", dir);
     swprintf(old, LONG_PATH, L"%ls\\spike.old.exe", dir);
-    swprintf(ico, LONG_PATH, L"%ls\\spike.ico", dir);
     if (_wcsicmp(self, exe)) {
         // The settings page may still run from the old one. That can't be overwritten, but it can be renamed.
         DeleteFileW(old);
@@ -368,7 +366,7 @@ bool spike_install(const uint8_t *folder, size_t size) {
     if (RegCreateKeyExW(HKEY_CURRENT_USER, APPS_KEY, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL)) return false;
     DWORD one = 1;
     swprintf(text, LONG_PATH, L"\"%ls\" uninstall", exe);
-    bool ok = set_text(k, L"DisplayName", L"Spike") && set_text(k, L"DisplayIcon", ico) && set_text(k, L"InstallLocation", dir)
+    bool ok = set_text(k, L"DisplayName", L"Spike") && set_text(k, L"DisplayIcon", exe) && set_text(k, L"DisplayVersion", L"0.1.0") && set_text(k, L"InstallLocation", dir)
            && set_text(k, L"UninstallString", text);
     RegSetValueExW(k, L"NoModify", 0, REG_DWORD, (BYTE *)&one, sizeof one);
     RegSetValueExW(k, L"NoRepair", 0, REG_DWORD, (BYTE *)&one, sizeof one);
@@ -377,7 +375,7 @@ bool spike_install(const uint8_t *folder, size_t size) {
     swprintf(text, LONG_PATH, L"\"%ls\"", exe);
     ok = set_text(k, L"Spike", text) && ok;
     RegCloseKey(k);
-    ok = add_link(exe, ico) && ok;
+    ok = add_link(exe) && ok;
     return (INT_PTR)ShellExecuteW(NULL, L"open", exe, NULL, dir, SW_SHOWNORMAL) > 32 && ok;
 }
 bool spike_uninstall(const uint8_t *folder, size_t size) {
@@ -388,7 +386,7 @@ bool spike_uninstall(const uint8_t *folder, size_t size) {
     if (link_path(at)) DeleteFileW(at);
     // A program can't delete itself while it runs. Only our own files go, and the folder if nothing else is in it.
     GetEnvironmentVariableW(L"ComSpec", cmd, MAX_PATH);
-    swprintf(line, 4096, L"cmd.exe /d /c \"ping -n 3 127.0.0.1 >nul & del /q \"%ls\\spike.exe\" \"%ls\\spike.old.exe\" \"%ls\\spike.ico\" & rd \"%ls\"\"", dir, dir, dir, dir);
+    swprintf(line, 4096, L"cmd.exe /d /c \"ping -n 3 127.0.0.1 >nul & del /q \"%ls\\spike.exe\" \"%ls\\spike.old.exe\" & rd \"%ls\"\"", dir, dir, dir);
     STARTUPINFOW s = {.cb = sizeof s};
     PROCESS_INFORMATION p;
     SetCurrentDirectoryW(L"C:\\");

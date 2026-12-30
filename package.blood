@@ -1,7 +1,9 @@
 /// Spike: press a key, speak, and the words appear where the cursor is.
 Package {
     name: "spike"
+    version: "0.1.0"
     entry: "spike.main"
+    windows: Windows { icon: "sys/spike.ico", product: "Spike", description: "Spike" }
     deps: [
         Dep { name: "toml", source: .Blood, caps: [] }
         // For the settings page.

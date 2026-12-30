@@ -7,41 +7,6 @@ pub fn is_setup(program: str) -> bool {
     parts[parts.len() - 1].lower().contains("setup")
 }
 
-fn put(mut out: Vec<u8>, n: u64, size: u64) {
-    let rest = n
-    for _i in 0..size { out.push((rest % 256).to_u8()); rest = rest / 256 }
-}
-
-/// The icon as an .ico file: the voice print, lit up, in the sizes Windows asks for.
-pub fn icon_file() -> Vec<u8> {
-    let sides = [16u64, 32u64, 48u64, 64u64]
-    let out: Vec<u8> = []
-    put(mut out, 0, 2)
-    put(mut out, 1, 2)
-    put(mut out, sides.len(), 2)
-    let at = 6 + 16 * sides.len()
-    for s in sides {
-        // Four bytes for each pixel, and a mask with a bit for each pixel, in rows of whole 32-bit words.
-        let bytes = 40 + s * s * 4 + (s + 31) / 32 * 4 * s
-        for (n, size) in [(s, 1u64), (s, 1u64), (0u64, 2u64), (1u64, 2u64), (32u64, 2u64), (bytes, 4u64), (at, 4u64)] { put(mut out, n, size) }
-        at += bytes
-    }
-    for s in sides {
-        for (n, size) in [(40u64, 4u64), (s, 4u64), (s * 2, 4u64), (1u64, 2u64), (32u64, 2u64), (0u64, 24u64)] { put(mut out, n, size) }
-        // In the third picture the bars are the same on both sides.
-        let pixels = draw(.Listening { loud: 1.0 }, 3, s)
-        // From the bottom up, with blue first.
-        for row in 0..s {
-            for col in 0..s {
-                let p = ((s - 1 - row) * s + col) * 4
-                for i in [2u64, 1u64, 0u64, 3u64] { out.push(pixels[p + i]) }
-            }
-        }
-        put(mut out, 0, (s + 31) / 32 * 4 * s)
-    }
-    out
-}
-
 fn program_folder() -> str needs { std.sys.Env } {
     std.path.join(std.sys.Env.var("LOCALAPPDATA") ?? ".", "Programs/Spike").replace("/", "\\")
 }
@@ -50,7 +15,7 @@ fn install() -> bool needs { Desktop, std.sys.Env, std.sys.Fs } {
     if !Desktop.ask(std.bytes.of_str("Install Spike?\n\nIt will be in the Start menu, and start when you sign in to Windows.")) { return false }
     let to = program_folder()
     Desktop.make_way()
-    let written = try { std.sys.Fs.make_dir_all(to)?; std.sys.Fs.write(std.path.join(to, "spike.ico"), icon_file())?; true } catch { std.sys.IoError { .. } => false }
+    let written = try { std.sys.Fs.make_dir_all(to)?; true } catch { std.sys.IoError { .. } => false }
     if written && Desktop.install(std.bytes.of_str(to)) { return true }
     Desktop.tell(std.bytes.of_str("Spike could not be installed in $to.\n\nClose Spike's settings page if it is open, and try again."))
     false

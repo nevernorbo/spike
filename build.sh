@@ -51,16 +51,26 @@ if [ $target = windows-x64 ] && [ -d /mnt/c/Windows ]; then
   export INCLUDE="$vc/include;$kit/Include/$v/ucrt;$kit/Include/$v/shared;$kit/Include/$v/um"
 fi
 
+# For every processor, not only the newer ones that Blood picks by itself.
+export BLOOD_CPU=generic
 blood build spike.main --target $target --opt 2 -o dist/$out
 # macOS gives the microphone and the keyboard only to an app that says what it wants them for.
 if [ $target = macos-arm64 ]; then
   app=dist/Spike.app
   rm -rf $app
-  mkdir -p $app/Contents/MacOS
+  mkdir -p $app/Contents/MacOS $app/Contents/Resources
   mv dist/spike $app/Contents/MacOS/spike
   cp sys/Info.plist $app/Contents/
+  cp sys/spike.icns LICENSES.txt $app/Contents/Resources/
   codesign --force -s - $app
-  out=Spike.app
+  # The window people drag Spike to Applications in.
+  rm -rf .build/dmg dist/Spike.dmg
+  mkdir -p .build/dmg
+  cp -R $app .build/dmg/
+  ln -s /Applications .build/dmg/Applications
+  # Now and then macOS is still busy with the files.
+  for try in 1 2 3; do hdiutil create -quiet -volname Spike -srcfolder .build/dmg -format UDZO -ov dist/Spike.dmg && break; [ $try != 3 ]; sleep 5; done
+  out=Spike.dmg
 fi
 # Under this name the same program installs itself.
 if [ $target = windows-x64 ]; then cp dist/spike.exe dist/spike-setup.exe; fi
