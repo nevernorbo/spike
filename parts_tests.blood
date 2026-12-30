@@ -1,0 +1,94 @@
+namespace spike
+
+test "hotkeys" {
+    assert Hotkey.parse("super+h")? == Hotkey { mods: 8, key: 72 }
+    assert Hotkey.parse("Ctrl + Alt + Space")? == Hotkey { mods: 3, key: 32 }
+    assert Hotkey.parse("f9")? == Hotkey { mods: 0, key: 265 }
+    assert Hotkey.parse("shift+f")? == Hotkey { mods: 4, key: 70 }
+    for bad in ["h", "super", "super+a+b", "super+f13", "super+é", "", "super++"] {
+        assert (try Hotkey.parse(bad)).is_err()
+    }
+}
+
+test "the settings file Spike writes can be read" {
+    let s = Settings.parse(first_file())?
+    assert s.languages == ["en", "nl"]
+    assert s.names == ""
+}
+
+test "settings" {
+    let s = Settings.parse("hotkey = 'ctrl+alt+d'\nlanguages = ['nl', 'no-Nynorsk']\nnames = ['Zoë', 'Blood']\n")?
+    assert s.hotkey == Hotkey { mods: 3, key: 68 }
+    assert s.names == "Zoë, Blood"
+    for bad in ["languages = ['xx']", "languages = [1]", "hotkey = 'h'", "hotkey = "] {
+        assert (try Settings.parse(bad)).is_err()
+    }
+}
+
+test "every language finds its model" {
+    let .Some(en) = model_for("en") else { fail std.NotFound {} }
+    assert en.name == "en-ru-uk.tzf"
+    let .Some(bn) = model_for("BN") else { fail std.NotFound {} }
+    assert bn.name == "bn.tzf"
+    let .Some(no) = model_for("no-Nynorsk") else { fail std.NotFound {} }
+    assert no.name == "nl-sv-no-da-is-af.tzf"
+    assert model_for("") is .None
+    for m in MODELS { assert m.2.len() == 64 }
+}
+
+test "only what isn't there yet is downloaded" {
+    provide { std.sys.MemFs } {
+        assert missing("en", "m").len() == 2
+        std.sys.Fs.make_dir_all("m")?
+        std.sys.write_text("m/silero_vad.onnx", "x")?
+        assert missing("en", "m").len() == 1
+    }
+}
+
+test "a damaged download is refused and removed" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("m")?
+        std.sys.write_text("m/silero_vad.onnx.part", "not a model")?
+        let refused = false
+        try { pauses().unpack("m")? } catch {
+            Damaged { .. } => refused = true
+            std.sys.IoError { .. } => {}
+        }
+        assert refused
+        assert !std.sys.Fs.exists("m/silero_vad.onnx.part")?
+        assert !std.sys.Fs.exists("m/silero_vad.onnx")?
+    }
+}
+
+test "tinyasr's events" {
+    let json = r#"[{"type":"commit","words":[{"text":"Hello,","start":0.1,"end":0.5},{"text":"you.","start":0.6,"end":0.9}]},{"type":"eou","at":1.0,"p":0.9},{"type":"partial","open":[],"tail":[]}]"#
+    let events = read_events(json)?
+    assert events.len() == 2
+    let .Commit(words) = events[0] else { fail std.NotFound {} }
+    assert words == [" Hello,", " you."]
+}
+
+test "a guess from too little sound is no guess, and a doubled word is one word" {
+    let short = read_events(r#"[{"type":"partial","open":[{"text":"Rude.","start":0.1,"end":0.3}],"tail":[]}]"#)?
+    let .Open(none) = short[0] else { fail std.NotFound {} }
+    assert none.is_empty()
+    let twice = read_events(r#"[{"type":"partial","open":[{"text":"And","start":0.3,"end":0.35},{"text":"And","start":0.36,"end":0.6},{"text":"so","start":0.6,"end":0.9}],"tail":[]}]"#)?
+    let .Open(words) = twice[0] else { fail std.NotFound {} }
+    assert words == [" And", " so"]
+}
+
+const SIDE: u64 = 32
+
+fn inked(pixels: Vec<u8>) -> u64 {
+    let n = 0u64
+    for i in 0..SIDE * SIDE { if pixels[i * 4 + 3] > 127 { n += 1 } }
+    n
+}
+
+test "the icon grows with the voice" {
+    let rest = inked(draw(.Resting, 0, SIDE))
+    assert rest > 150
+    assert inked(draw(.Listening { loud: 0.0 }, 0, SIDE)) == rest
+    assert inked(draw(.Listening { loud: 1.0 }, 0, SIDE)) > rest + 80
+    assert draw(.Broken, 0, SIDE).len() == SIDE * SIDE * 4
+}

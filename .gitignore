@@ -1,0 +1,4 @@
+# Rust, tinyasr's source and the libraries built from it. build.sh makes them.
+/.tools/
+/.build/
+/dist/

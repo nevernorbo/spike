@@ -1,0 +1,140 @@
+/// Decides what to type, and when. tinyasr changes its mind while someone speaks, and a word that has been typed into
+/// another program is awkward to take back, so words are only typed once they have settled.
+namespace spike
+
+/// What a speech engine reports. Each word starts with a space, unless it belongs right behind the one before it: Chinese,
+/// for example, has no spaces.
+pub enum Heard {
+    /// Everything said since the last commit, as it stands now. All of it can still change.
+    Open(Vec<str>)
+    /// These words are final. They take the place of the first open words.
+    Commit(Vec<str>)
+}
+
+/// Delete this many characters before the cursor, then type the text.
+@derive(Eq, Show)
+pub struct Edit {
+    erase: u64 = 0
+    text: str = ""
+}
+
+/// How long a guess has to stay the same before it counts as settled. The first guess at a sentence can be any word at
+/// all, rude ones included, and stands for 0.3 seconds until the next one.
+const SETTLED_SECS: f64 = 0.6
+
+pub struct Typist {
+    /// What has been typed of the open sentence, word by word.
+    typed: Vec<str> = []
+    /// The last guess, and since when it has been the same.
+    guess: Vec<str> = []
+    since: f64 = 0.0
+    /// Something was typed before this sentence, so its first word needs its space.
+    after: bool = false
+    /// The cursor may have moved since we typed, so nothing can be deleted until the next sentence.
+    stuck: bool = false
+}
+
+/// A word without its punctuation and capitals: how it sounds.
+fn sound(word: str) -> str { word.lower().trim_matches(" .,!?;:…\"'") }
+
+/// The end of a guess gets a full stop or "..." whether or not the sentence ends there.
+fn without_end(word: str) -> str {
+    let end = word.len()
+    while end > 0 && ".,!?".contains(word[end - 1..end]) { end -= 1 }
+    word[0..end].clone()
+}
+
+/// How many words two guesses agree on, from the start.
+fn agreed(a: Vec<str>, b: Vec<str>) -> u64 {
+    let n = 0u64
+    while n < a.len() && n < b.len() && sound(a[n]) == sound(b[n]) { n += 1 }
+    n
+}
+
+fn same(a: Vec<str>, b: Vec<str>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] { return false } }
+    true
+}
+
+/// The words as they are typed. Each brings the space before it, which the very first one doesn't need.
+fn Typist.spelled(t: Typist, words: Vec<str>) -> str {
+    let out = std.text.join(words, "")
+    if t.after || !out.starts_with(" ") { return out }
+    out[1..out.len()].clone()
+}
+
+/// Changes what has been typed of this sentence into `words`.
+fn Typist.retype(mut t: Typist, move words: Vec<str>) -> Edit {
+    let old = t.spelled(t.typed)
+    let new = t.spelled(words)
+    let keep = 0u64
+    while keep < old.len() && keep < new.len() && old.byte(keep) == new.byte(keep) { keep += 1 }
+    keep = old.floor_char_boundary(keep)
+    let erase = 0u64
+    for _c in old[keep..old.len()].chars() { erase += 1 }
+    if erase > 0 && t.stuck {
+        // Too late to change those words. Go on after them.
+        let text = ""
+        for i in t.typed.len()..words.len() {
+            text.push(words[i])
+            t.typed.push(words[i].clone())
+        }
+        return Edit { text }
+    }
+    t.typed = move words
+    Edit { erase, text: new[keep..new.len()].clone() }
+}
+
+/// Takes in what was heard at `at`, in seconds of sound, and says what to type.
+pub fn Typist.hear(mut t: Typist, heard: Heard, at: f64) -> Edit {
+    match heard {
+        .Commit(words) => {
+            if words.is_empty() { return Edit {} }
+            // Several sentences can be open at once. What was typed beyond this one belongs to the next.
+            let later: Vec<str> = []
+            if t.typed.len() > words.len() && agreed(t.typed, words) == words.len() {
+                for i in words.len()..t.typed.len() { later.push(t.typed[i].clone()) }
+            }
+            let next = words.clone()
+            for word in later { next.push(word.clone()) }
+            let edit = t.retype(move next)
+            t.typed = move later
+            t.after = true
+            if t.typed.is_empty() { t.stuck = false }
+            let rest: Vec<str> = []
+            for i in words.len()..t.guess.len() { rest.push(t.guess[i].clone()) }
+            t.guess = move rest
+            t.since = at
+            edit
+        }
+        .Open(words) => {
+            let settled = if same(words, t.guess) {
+                if at - t.since < SETTLED_SECS { return Edit {} }
+                words.len()
+            } else {
+                let n = agreed(words, t.guess)
+                t.guess = words.clone()
+                t.since = at
+                n
+            }
+            if settled == 0 { return Edit {} }
+            let next: Vec<str> = []
+            for i in 0..settled { next.push(words[i].clone()) }
+            next[settled - 1] = without_end(next[settled - 1])
+            // Commas and capitals can wait for the commit. Only a wrong word is worth deleting text for.
+            let right = agreed(next, t.typed)
+            if right == next.len() { return Edit {} }
+            if right == t.typed.len() {
+                for i in 0..right { next[i] = t.typed[i].clone() }
+            }
+            t.retype(move next)
+        }
+    }
+}
+
+/// The engine says nothing while its guess stays the same, so ask now and then whether that has settled it.
+pub fn Typist.wait(mut t: Typist, at: f64) -> Edit { t.hear(Heard.Open(t.guess.clone()), at) }
+
+/// Someone clicked, typed or went to another window: from here on, deleting could hit the wrong text.
+pub fn Typist.moved(mut t: Typist) { t.stuck = !t.typed.is_empty() }

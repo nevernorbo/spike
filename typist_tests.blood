@@ -1,0 +1,160 @@
+namespace spike
+
+/// A text field. It types what the typist says and counts what is taken back.
+struct Field { text: str = "", erased: u64 = 0 }
+
+fn Field.apply(mut f: Field, e: Edit) {
+    let held = 0u64
+    for _c in f.text.chars() { held += 1 }
+    assert e.erase <= held
+    let end = f.text.len()
+    for _i in 0..e.erase { end = f.text.floor_char_boundary(end - 1) }
+    f.text = "${f.text[0..end]}${e.text}"
+    f.erased += e.erase
+}
+
+fn words(line: str) -> Vec<str> { [" $w" for w in line.split(" ")] }
+fn open(line: str) -> Heard { Heard.Open(words(line)) }
+fn commit(line: str) -> Heard { Heard.Commit(words(line)) }
+
+fn say(mut t: Typist, mut f: Field, heard: Heard, at: f64) { f.apply(t.hear(heard, at)) }
+
+test "a word is typed when two guesses agree on it" {
+    let t = Typist {}
+    let f = Field {}
+    say(mut t, mut f, open("Bij een verhaal."), 0.7)
+    assert f.text == ""
+    say(mut t, mut f, open("Bij een verkeerde."), 1.0)
+    assert f.text == "Bij een"
+    say(mut t, mut f, open("Bij een verkeersstroom."), 1.4)
+    assert f.text == "Bij een"
+    say(mut t, mut f, open("Bij een verkeersstroom wordt."), 1.7)
+    assert f.text == "Bij een verkeersstroom"
+    assert f.erased == 0
+}
+
+test "a first guess that is repeated but not confirmed is never typed" {
+    let t = Typist {}
+    let f = Field {}
+    say(mut t, mut f, open("Rude it."), 0.88)
+    say(mut t, mut f, open("Rude it."), 1.12)
+    say(mut t, mut f, open("Varkens dragen."), 1.2)
+    assert f.text == ""
+}
+
+test "one stray guess does not disturb what has been typed" {
+    let t = Typist {}
+    let f = Field {}
+    say(mut t, mut f, open("And so"), 0.8)
+    say(mut t, mut f, open("And so my name is."), 1.1)
+    say(mut t, mut f, open("And And so my fellow."), 1.5)
+    say(mut t, mut f, open("And so my fellow American!"), 1.8)
+    say(mut t, mut f, open("And so my fellow Americans."), 2.4)
+    assert f.text == "And so my fellow"
+    say(mut t, mut f, commit("And so my fellow Americans."), 2.7)
+    assert f.text == "And so my fellow Americans."
+    assert f.erased == 0
+}
+
+test "a guess that holds during a pause is typed, without its full stop" {
+    let t = Typist {}
+    let f = Field {}
+    say(mut t, mut f, open("over op mensen."), 3.8)
+    f.apply(t.wait(4.3))
+    assert f.text == ""
+    f.apply(t.wait(4.5))
+    assert f.text == "over op mensen"
+    say(mut t, mut f, commit("over op mensen."), 5.5)
+    assert f.text == "over op mensen."
+}
+
+test "a wrong word is replaced once two guesses agree on another" {
+    let t = Typist {}
+    let f = Field {}
+    say(mut t, mut f, open("Ask notes what"), 1.0)
+    say(mut t, mut f, open("Ask notes what your"), 1.3)
+    assert f.text == "Ask notes what"
+    say(mut t, mut f, open("Ask not what your"), 1.6)
+    assert f.text == "Ask notes what"
+    say(mut t, mut f, open("Ask not what your country"), 2.0)
+    assert f.text == "Ask not what your"
+}
+
+test "commas and capitals are put right at the commit" {
+    let t = Typist {}
+    let f = Field {}
+    say(mut t, mut f, open("well i think so"), 1.0)
+    say(mut t, mut f, open("Well, I think so too"), 1.3)
+    assert f.text == "Well, I think so"
+    say(mut t, mut f, open("Well I think, so too much"), 1.6)
+    assert f.text == "Well, I think so too"
+    say(mut t, mut f, commit("Well, I think so, too much."), 2.0)
+    assert f.text == "Well, I think so, too much."
+}
+
+test "words of the next sentence stay when the first one is final" {
+    let t = Typist {}
+    let f = Field {}
+    say(mut t, mut f, open("It works. Now the next one"), 1.0)
+    say(mut t, mut f, open("It works. Now the next one is"), 1.3)
+    say(mut t, mut f, commit("It works."), 1.5)
+    assert f.text == "It works. Now the next one"
+    say(mut t, mut f, open("Now the next one is here"), 1.6)
+    assert f.text == "It works. Now the next one is"
+    say(mut t, mut f, commit("Now the next one is here."), 2.0)
+    say(mut t, mut f, commit("Done."), 3.0)
+    assert f.text == "It works. Now the next one is here. Done."
+    assert f.erased == 0
+}
+
+test "nothing is deleted after the cursor has moved" {
+    let t = Typist {}
+    let f = Field {}
+    say(mut t, mut f, open("Ask notes what"), 1.0)
+    say(mut t, mut f, open("Ask notes what your"), 1.3)
+    t.moved()
+    say(mut t, mut f, commit("Ask not what your country."), 2.0)
+    assert f.erased == 0
+    assert f.text == "Ask notes what your country."
+    say(mut t, mut f, commit("Ask again."), 3.0)
+    assert f.text == "Ask notes what your country. Ask again."
+}
+
+test "letters outside ASCII are deleted as one character" {
+    let t = Typist {}
+    let f = Field {}
+    say(mut t, mut f, open("één café hier"), 1.0)
+    say(mut t, mut f, open("één café hier nu"), 1.3)
+    say(mut t, mut f, commit("één cafë."), 2.0)
+    assert f.text == "één cafë."
+}
+
+test "whatever the guesses were, the final text is exactly the commits" (seed: u64, mut random: std.Tape) {
+    let t = Typist {}
+    let f = Field {}
+    let pool = [" one", " Two,", " three.", " één", " two", "x"]
+    let want: Vec<str> = []
+    let at: f64 = 0.0
+    for _s in 0..3u64 {
+        for _g in 0..random.pick(6) {
+            let line: Vec<str> = []
+            for _w in 0..random.pick(5) { line.push(pool[random.pick(6)].clone()) }
+            at += 0.35
+            f.apply(t.hear(Heard.Open(move line), at))
+        }
+        let line: Vec<str> = []
+        for _w in 0..random.pick(4) + 1 { line.push(pool[random.pick(6)].clone()) }
+        for w in line { want.push(w.clone()) }
+        f.apply(t.hear(Heard.Commit(move line), at))
+        // Words typed beyond the commit are still open. An empty guess, then the next commit, settles them.
+    }
+    assert f.text == "${std.text.join(want, "")}${std.text.join(t.typed, "")}".trim()
+}
+
+test "words without spaces are typed without spaces" {
+    let t = Typist {}
+    let f = Field {}
+    say(mut t, mut f, Heard.Commit([" 你", "好", "。"]), 1.0)
+    say(mut t, mut f, Heard.Commit([" 再", "见"]), 2.0)
+    assert f.text == "你好。 再见"
+}

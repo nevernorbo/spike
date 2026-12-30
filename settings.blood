@@ -1,0 +1,106 @@
+/// The settings file, and where Spike keeps things.
+namespace spike
+
+pub struct Settings {
+    hotkey: Hotkey
+    languages: Vec<str>
+    names: str = ""
+}
+
+/// `mods` adds up Ctrl (1), Alt (2), Shift (4) and Super (8). `key` is a capital letter, a digit, a space, or 256 + n for Fn.
+@derive(Copy, Eq, Show)
+pub struct Hotkey { mods: u32, key: u32 }
+
+/// What is wrong with the settings file.
+@derive(Show)
+pub struct BadSettings { why: str }
+
+/// Windows has Win+H for its own dictation, which Spike replaces. On a Mac, Cmd+H hides windows.
+fn usual_hotkey() -> str { if std.os.target() is .MacOs { "ctrl+alt+h" } else { "super+h" } }
+
+pub fn first_file() -> str {
+    """
+    # Press this to start and stop. Use ctrl, alt, shift and super (the Windows or Command key) with a letter, digit, space or f1 to f12.
+    hotkey = "${usual_hotkey()}"
+
+    # The languages you speak. The first one is on when Spike starts, and the icon switches between them.
+    # README.md lists all of them.
+    languages = ["en", "nl"]
+
+    # Names and rare words you use often, so they are spelled right.
+    names = []
+
+    """
+}
+
+pub fn Hotkey.parse(text: str) -> Hotkey fails { BadSettings } {
+    let h = Hotkey { mods: 0, key: 0 }
+    for part in text.lower().split("+") {
+        let p = part.trim()
+        let mod: u32 = match p {
+            "ctrl" | "control" => 1,
+            "alt" | "option" => 2,
+            "shift" => 4,
+            "super" | "win" | "cmd" | "command" => 8,
+            _ => 0,
+        }
+        if mod != 0 { h.mods = h.mods | mod; continue }
+        if h.key != 0 { fail BadSettings { why: "The hotkey \"$text\" has two keys." } }
+        let c = if p.len() == 1 { p.byte(0) } else { 0 }
+        let n = if p.starts_with("f") { std.num.parse_u64(p[1..p.len()]) ?? 0 } else { 0 }
+        h.key = if c >= 'a' && c <= 'z' { (c - 32).to_u32() } else if c >= '0' && c <= '9' { c.to_u32() } else if p == "space" { 32 } else if n >= 1 && n <= 12 { 256 + n.to_u32() } else {
+            fail BadSettings { why: "Spike doesn't know the key \"$p\" in the hotkey." }
+        }
+    }
+    if h.key == 0 { fail BadSettings { why: "The hotkey \"$text\" has no key." } }
+    if h.mods == 0 && h.key < 256 { fail BadSettings { why: "The hotkey needs ctrl, alt, shift or super, or you couldn't type \"$text\" any more." } }
+    h
+}
+
+fn strings(doc: toml.Value, key: str) -> Vec<str> fails { BadSettings } {
+    let out: Vec<str> = []
+    for item in doc.get_array(key) ?? [] {
+        let .Str { v } = item else { fail BadSettings { why: "Everything in \"$key\" has to be in quotes." } }
+        out.push(v.clone())
+    }
+    out
+}
+
+pub fn Settings.parse(text: str) -> Settings fails { BadSettings } {
+    let doc = toml.parse(text) catch { e => fail BadSettings { why: "Line ${e.line}: ${e.msg}" } }
+    let languages = strings(doc, "languages")?
+    if languages.is_empty() { languages.push("en") }
+    for l in languages {
+        if model_for(l) is .None { fail BadSettings { why: "Spike doesn't know the language \"$l\"." } }
+    }
+    let hotkey = Hotkey.parse(doc.get_str("hotkey") ?? usual_hotkey())?
+    Settings { hotkey, languages, names: std.text.join(strings(doc, "names")?, ", ") }
+}
+
+/// The folders for the settings and for the speech models.
+pub fn folders() -> (str, str) needs { std.sys.Env } {
+    let home = std.sys.Env.var_non_empty("HOME") ?? "."
+    match std.os.target() {
+        .Windows => (std.path.join(std.sys.Env.var("APPDATA") ?? ".", "Spike"), std.path.join(std.sys.Env.var("LOCALAPPDATA") ?? ".", "Spike")),
+        .MacOs => (std.path.join(home, ".config/spike"), std.path.join(home, "Library/Application Support/Spike")),
+        _ => (
+            std.path.join(std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? std.path.join(home, ".config"), "spike"),
+            std.path.join(std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? std.path.join(home, ".local/share"), "spike"),
+        ),
+    }
+}
+
+/// Reads the settings, after writing the file if there is none yet.
+pub fn load_settings(dir: str) -> Settings needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, BadSettings } {
+    let file = std.path.join(dir, "config.toml")
+    if !std.sys.Fs.exists(file)? {
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.write_text(file, first_file())?
+    }
+    Settings.parse(std.sys.Fs.read_text(file)?)?
+}
+
+/// What Spike uses when the file can't be read.
+pub fn usual_settings() -> Settings {
+    Settings.parse(first_file()) catch { BadSettings { .. } => Settings { hotkey: Hotkey { mods: 8, key: 72 }, languages: ["en"] } }
+}

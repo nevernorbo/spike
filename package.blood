@@ -1,0 +1,22 @@
+/// Spike: press a key, speak, and the words appear where the cursor is.
+Package {
+    name: "spike"
+    entry: "spike.main"
+    deps: [Dep { name: "toml", source: .Blood, caps: [] }]
+    ffi: Ffi {
+        symbols: ["spike_*", "tinyasr_*"]
+        common: Link { include_dirs: ["sys"], lib_dirs: [".build/lib"], libs: ["tinyasr"] }
+        linux: Link { c_sources: ["sys/linux.c"], c_flags: ["-std=c23"], libs: ["m", "dl", "pthread"] }
+        macos: Link {
+            c_sources: ["sys/mac.m"]
+            c_flags: ["-std=c23", "-fobjc-arc"]
+            frameworks: ["AppKit", "AVFoundation", "AudioToolbox", "Carbon", "ApplicationServices"]
+        }
+        windows: Link {
+            c_sources: ["sys/win.c"]
+            c_flags: ["-std=c23", "-DUNICODE", "-D_UNICODE", "-DWIN32_LEAN_AND_MEAN"]
+            libs: ["user32", "gdi32", "shell32", "winmm", "advapi32", "ntdll", "userenv", "ws2_32", "dbghelp"]
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
+    }
+}

@@ -1,0 +1,285 @@
+/// The program: waits for the hotkey, listens, and types.
+namespace spike
+
+/// The desktop, in sys/. What each function does is written in sys/spike.h.
+extern service Desktop {
+    fn poke(event: u32) -> bool = "spike_poke"
+    fn open(mods: u32, key: u32) -> bool = "spike_open"
+    fn close() = "spike_close"
+    fn trouble(mut out: [u8]) -> std.ffi.CSize = "spike_trouble"
+    fn wait(ms: i32) -> u32 = "spike_wait"
+    fn listen(on: bool) -> bool = "spike_listen"
+    fn hear(mut out: [f32]) -> std.ffi.CSize = "spike_hear"
+    fn moved() -> bool = "spike_moved"
+    fn erase(count: u32) = "spike_erase"
+    fn type_text(text: [u8]) = "spike_type"
+    fn side() -> u32 = "spike_side"
+    fn show(pixels: [u8], side: u32, tip: [u8]) = "spike_show"
+    fn menu(names: [u8], on: u32) = "spike_menu"
+}
+
+const TOGGLE: u32 = 1
+const NEXT: u32 = 2
+const QUIT: u32 = 3
+const LANGUAGE: u32 = 16
+
+const HELP: str = "Spike types what you say.
+
+  spike            start; then press the hotkey, or click the icon
+  spike toggle     start or stop listening, for a key set in your desktop
+  spike next       go to the next language
+  spike quit       stop Spike
+  spike hear FILE.wav [LANGUAGE]
+                   print what is said in a recording (16 kHz, 16-bit, mono)
+"
+
+struct App {
+    settings: Settings
+    /// Where the speech models are.
+    dir: str
+    /// Which of the languages is on.
+    lang: u64 = 0
+    model: Option<Model> = .None
+    /// The file `model` came from.
+    loaded: str = ""
+    session: Option<Session> = .None
+    typist: Typist = Typist {}
+    /// Samples heard in this session.
+    heard: u64 = 0
+    /// Pictures of the icon shown, and what the last one was.
+    ticks: u64 = 0
+    /// Something the user should know.
+    note: str = ""
+}
+
+fn App.language(a: App) -> str { a.settings.languages[a.lang].clone() }
+
+fn App.show(mut a: App, mood: Mood) needs { Desktop } {
+    a.ticks += 1
+    let doing = match mood {
+        .Resting => "Spike (${a.language()})",
+        .Listening { .. } => "Spike is listening (${a.language()})",
+        .Loading { .. } => "Spike is downloading (${a.language()})",
+        .Broken => "Spike",
+    }
+    let tip = if a.note == "" { move doing } else { "$doing\n${a.note}" }
+    let side = Desktop.side()
+    Desktop.show(draw(mood, a.ticks, side.to_u64()), side, std.bytes.of_str(tip))
+}
+
+fn App.rest(mut a: App) needs { Desktop } { a.show(if a.note == "" { Mood.Resting } else { Mood.Broken }) }
+
+/// Tells the user, on the icon and on the terminal if there is one.
+fn App.complain(mut a: App, why: str) needs { Desktop, std.sys.Stdio } {
+    a.note = why.clone()
+    std.sys.Stdio.eprintln("spike: $why")
+    a.rest()
+}
+
+fn App.menu(a: App) needs { Desktop } {
+    Desktop.menu(std.bytes.of_str(std.text.join(a.settings.languages, "\n")), a.lang.to_u32())
+}
+
+/// Downloads what the language needs, while the icon keeps answering. False if that failed or the user stopped it.
+fn App.fetch(mut a: App) -> bool needs { Desktop, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, Damaged } {
+    let files = missing(a.language(), a.dir)
+    if files.is_empty() { return true }
+    std.sys.Fs.make_dir_all(a.dir)?
+    let whole = 0u64
+    for f in files { whole += f.bytes }
+    let before = 0u64
+    for f in files {
+        let opts = std.sys.SpawnOptions.piped()
+        let curl = std.sys.spawn_io(f.download(a.dir), opts)?
+        let done: Option<std.sys.Exit> = .None
+        while done is .None {
+            a.show(Mood.Loading { part: (before + f.arrived(a.dir)).to_f32() / whole.to_f32() })
+            let event = Desktop.wait(250)
+            if event != 0 && event < LANGUAGE {
+                std.sys.IoChild.abort(move curl)
+                if event == QUIT { Desktop.close(); std.sys.Process.exit(0) }
+                return false
+            }
+            done = curl.try_wait() catch { _ => Option.Some(std.sys.Exit.Unknown) }
+        }
+        let end = std.sys.IoChild.close(move curl)?
+        if !(end.status is .Code { code: 0 }) {
+            a.complain("The speech model for \"${a.language()}\" could not be downloaded. ${end.stderr.trim()}")
+            return false
+        }
+        f.unpack(a.dir)?
+        before += f.bytes
+    }
+    true
+}
+
+fn load(lang: str, dir: str) -> Model needs { Tiny } fails { Deaf, std.Malformed } {
+    let .Some(file) = model_for(lang) else { fail Deaf { why: "there is no model for \"$lang\"" } }
+    load_model(std.path.join(dir, file.name), std.path.join(dir, pauses().name))?
+}
+
+fn App.start(mut a: App) needs { Desktop, Tiny, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    a.note = ""
+    try {
+        if !a.fetch()? { a.rest(); return }
+        // From here on nothing is missed: sound waits while the model loads.
+        if !Desktop.listen(true) { a.complain("There is no microphone, or Spike may not use it."); return }
+        a.show(Mood.Listening { loud: 0.0 })
+        let file = if model_for(a.language()) is .Some(f) { f.name.clone() } else { "" }
+        if a.loaded != file {
+            if a.model is .Some(old) { Tiny.free(old) }
+            a.model = .None
+            a.loaded = ""
+            a.model = .Some(load(a.language(), a.dir)?)
+            a.loaded = file
+        }
+        if a.model is .Some(m) { a.session = .Some(open_session(m, a.language(), a.settings.names)?) }
+        // Spoken again without touching anything: go on behind the last sentence.
+        a.typist = Typist { after: a.typist.after && !Desktop.moved() }
+        a.heard = 0
+    } catch {
+        Deaf { why } => a.fail_start("The speech model doesn't load: $why"),
+        Damaged { name } => a.fail_start("The download of $name arrived damaged. Try again."),
+        std.sys.IoError { path, kind } => a.fail_start("$path: $kind"),
+        std.Malformed { .. } => a.fail_start("The speech model doesn't load."),
+    }
+}
+
+fn App.fail_start(mut a: App, why: str) needs { Desktop, std.sys.Stdio } {
+    let _ = Desktop.listen(false)
+    a.complain(why)
+}
+
+fn App.apply(a: App, e: Edit) needs { Desktop } {
+    if e.erase > 0 { Desktop.erase(e.erase.to_u32()) }
+    if e.text != "" { Desktop.type_text(std.bytes.of_str(e.text)) }
+}
+
+fn App.take(mut a: App, json: str) needs { Desktop } {
+    let at = a.heard.to_f64() / RATE.to_f64()
+    if Desktop.moved() { a.typist.moved() }
+    for heard in read_events(json) ?? [] { a.apply(a.typist.hear(heard, at)) }
+    a.apply(a.typist.wait(at))
+}
+
+/// Takes in the sound that has arrived.
+fn App.hear(mut a: App) needs { Desktop, Tiny } {
+    let .Some(s) = a.session else { return }
+    let sound: Vec<f32> = Vec.filled<f32>(RATE / 2, 0.0)
+    while true {
+        let n = Desktop.hear(mut sound.items.slice_mut(0, sound.len())).to_u64()
+        if n == 0 { return }
+        a.heard += n
+        // Ten pictures a second. The panel has other things to do.
+        if a.heard / (RATE / 10) != (a.heard - n) / (RATE / 10) { a.show(Mood.Listening { loud: loudness(sound.view_of()[0..n]) }) }
+        a.take(Tiny.push(s, sound.view_of()[0..n]).to_str() ?? "[]")
+    }
+}
+
+fn App.stop(mut a: App) needs { Desktop, Tiny } {
+    let _ = Desktop.listen(false)
+    a.hear()
+    if a.session is .Some(s) {
+        a.take(Tiny.finish(s).to_str() ?? "[]")
+        Tiny.close(s)
+    }
+    a.session = .None
+    a.rest()
+}
+
+fn App.speak(mut a: App, lang: u64) needs { Desktop, Tiny, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if lang >= a.settings.languages.len() || lang == a.lang { return }
+    let on = a.session.is_some()
+    if on { a.stop() }
+    a.lang = lang
+    a.menu()
+    if on { a.start() } else { a.rest() }
+}
+
+fn run(move settings: Settings, dir: str, wrong: str) -> u8 needs { Desktop, Tiny, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if !Desktop.open(settings.hotkey.mods, settings.hotkey.key) {
+        std.sys.Stdio.eprintln("Spike is already running.")
+        return 1
+    }
+    let a = App { settings, dir: dir.clone() }
+    let out: [u8; 512] = [0; 512]
+    let n = Desktop.trouble(mut out).to_u64()
+    if n > 0 { std.sys.Stdio.eprintln("spike: ${std.text.from_utf8_lossy(out[0..n])}") }
+    a.menu()
+    if wrong == "" { a.rest() } else { a.complain(wrong) }
+    while true {
+        let event = Desktop.wait(if a.session.is_some() { 200 } else { -1 })
+        if event == QUIT { break }
+        if event == TOGGLE { if a.session.is_some() { a.stop() } else { a.start() } }
+        else if event == NEXT { a.speak((a.lang + 1) % a.settings.languages.len()) }
+        else if event >= LANGUAGE { a.speak((event - LANGUAGE).to_u64()) }
+        a.hear()
+    }
+    if a.session.is_some() { a.stop() }
+    Desktop.close()
+    0
+}
+
+/// Plays a recording to the engine and the typist, as if it came from the microphone.
+fn hear_file(path: str, lang: str, dir: str) -> str needs { Tiny, std.sys.Fs } fails { Deaf, std.Malformed, std.sys.IoError, std.json.Bad } {
+    let file = std.sys.Fs.read(path)?
+    let s = open_session(load(lang, dir)?, lang, "")?
+    let t = Typist {}
+    let text = ""
+    let at = 44u64
+    let heard = 0u64
+    while true {
+        let sound: Vec<f32> = []
+        while sound.len() < RATE / 25 && at + 1 < file.len() {
+            let n = file[at].to_i32() + file[at + 1].to_i32() * 256
+            sound.push((if n > 32767 { n - 65536 } else { n }).to_f32() / 32768.0)
+            at += 2
+        }
+        heard += sound.len()
+        let last = sound.is_empty()
+        let json = (if last { Tiny.finish(s) } else { Tiny.push(s, sound) }).to_str()?
+        let now = heard.to_f64() / RATE.to_f64()
+        let edits = [t.hear(h, now) for h in read_events(json)?]
+        edits.push(t.wait(now))
+        for e in edits {
+            let end = text.len()
+            for _i in 0..e.erase { end = text.floor_char_boundary(end - 1) }
+            text = "${text[0..end]}${e.text}"
+        }
+        if last { break }
+    }
+    Tiny.close(s)
+    text
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, Desktop, Tiny } {
+        let args = std.os.args()
+        let (conf, dir) = folders()
+        let what = if args.len() > 0 { args[0].clone() } else { "" }
+        let event: u32 = match what { "toggle" => TOGGLE, "next" => NEXT, "quit" => QUIT, _ => 0 }
+        if event != 0 {
+            if Desktop.poke(event) { return 0 }
+            std.sys.Stdio.eprintln("Spike isn't running.")
+            return 1
+        }
+        if what == "hear" && args.len() > 1 {
+            return try {
+                std.sys.Stdio.write_out("${hear_file(args[1], if args.len() > 2 { args[2].clone() } else { "en" }, dir)?}\n")?
+                0u8
+            } catch {
+                Deaf { why } => { std.sys.Stdio.eprintln("spike: $why. Start Spike and use this language once, so the model is downloaded."); 1u8 }
+                std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("spike: $path: $kind"); 1u8 }
+                _ => { std.sys.Stdio.eprintln("spike: That didn't work."); 1u8 }
+            }
+        }
+        if what != "" { std.sys.Stdio.eprintln(HELP); return if what == "help" || what == "--help" { 0 } else { 2 } }
+        let wrong = ""
+        let settings = load_settings(conf) catch {
+            BadSettings { why } => { wrong = why.clone(); usual_settings() }
+            std.sys.IoError { path, kind } => { wrong = "$path: $kind"; usual_settings() }
+            std.Malformed { .. } => { wrong = "The settings file isn't plain text."; usual_settings() }
+        }
+        run(move settings, dir, wrong)
+    }
+}

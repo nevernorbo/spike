@@ -1,0 +1,109 @@
+/// Hearing: tinyasr, which turns sound into words on this computer, and what its answers mean.
+namespace spike
+
+@repr(transparent) @derive(Copy) pub struct Model { priv raw: u64 }
+@repr(transparent) @derive(Copy) pub struct Session { priv raw: u64 }
+
+/// tinyasr's own C functions (include/tinyasr.h). The numbers it takes here as `clock`, `about` and `caption` are pointers
+/// we leave out.
+extern service Tiny {
+    fn load(words: std.ffi.CStr, pauses: std.ffi.CStr, mut why: [u8]) -> Option<Model> = "tinyasr_load_file"
+    fn threads(m: Model, count: u32) = "tinyasr_set_threads"
+    fn free(m: Model) = "tinyasr_free"
+    fn open(m: Model, lang: std.ffi.CStr, clock: u64, beam: u32, thrifty: i32, mut why: [u8]) -> Option<Session> = "tinyasr_session_new"
+    fn names(s: Session, names: std.ffi.CStr, about: u64, caption: u64, strength: f32) = "tinyasr_session_set_context"
+    fn push(s: Session, sound: [f32]) -> std.ffi.CStr = "tinyasr_session_push"
+    fn finish(s: Session) -> std.ffi.CStr = "tinyasr_session_finish"
+    fn close(s: Session) = "tinyasr_session_free"
+}
+
+/// Samples per second that tinyasr wants.
+pub const RATE: u64 = 16000
+/// The first guess at a sentence, from a fraction of a second of sound, can be any word at all. So a guess only counts once
+/// it covers this many seconds.
+const FIRST_GUESS_SECS: f64 = 0.35
+const ECHO_SECS: f64 = 0.12
+/// How much tinyasr favours the names from the settings.
+const NAME_STRENGTH: f32 = 3.0
+
+@derive(Show)
+pub struct Deaf { why: str }
+
+fn reason(why: [u8]) -> Deaf {
+    let end = 0u64
+    while end < why.len && why[end] != 0 { end += 1 }
+    Deaf { why: std.text.from_utf8_lossy(why[0..end]) }
+}
+
+pub fn load_model(words: str, pauses: str) -> Model needs { Tiny } fails { Deaf, std.Malformed } {
+    let why: [u8; 256] = [0; 256]
+    provide { std.mem.Arena } {
+        let .Some(m) = Tiny.load(std.ffi.CStr.from_str(words)?, std.ffi.CStr.from_str(pauses)?, mut why) else { fail reason(why) }
+        Tiny.threads(m, 4)
+        m
+    }
+}
+
+pub fn open_session(m: Model, lang: str, names: str) -> Session needs { Tiny } fails { Deaf, std.Malformed } {
+    let why: [u8; 256] = [0; 256]
+    provide { std.mem.Arena } {
+        let .Some(s) = Tiny.open(m, std.ffi.CStr.from_str(lang)?, 0, 0, 0, mut why) else { fail reason(why) }
+        if names != "" { Tiny.names(s, std.ffi.CStr.from_str(names)?, 0, 0, NAME_STRENGTH) }
+        s
+    }
+}
+
+struct Guess {
+    words: Vec<str> = []
+    from: f64 = 0.0
+    to: f64 = 0.0
+    last_from: f64 = 0.0
+}
+
+/// tinyasr sometimes returns one spoken word twice: a copy too short to say, then the whole word right after it.
+fn Guess.is_echo(g: Guess, text: str, from: f64) -> bool {
+    from - g.to < 0.02 && g.to - g.last_from < ECHO_SECS && sound(g.words[g.words.len() - 1]) == sound(text)
+}
+
+fn Guess.add(mut g: Guess, event: std.json.Cursor, key: str) fails { std.json.Bad } {
+    let .Some(list) = event.opt_field(key)? else { return }
+    while list.next_elem()? is .Some(w) {
+        let text = w.field("text")?.as_str()?
+        let from = w.field("start")?.as_f64()?
+        if g.words.is_empty() { g.from = from } else if g.is_echo(text, from) { let _ = g.words.pop() ?? "" }
+        g.last_from = from
+        g.to = w.field("end")?.as_f64()?
+        g.words.push(if w.bool_or("join", false)? { move text } else { " $text" })
+    }
+}
+
+/// Reads tinyasr's events.
+pub fn read_events(json: str) -> Vec<Heard> fails { std.json.Bad } {
+    let out: Vec<Heard> = []
+    let bytes = std.bytes.of_str(json)
+    let events = std.json.Cursor.new(bytes.view_of())
+    while events.next_elem()? is .Some(event) {
+        let kind = event.field("type")?.as_str()?
+        let g = Guess {}
+        if kind == "commit" {
+            g.add(event, "words")?
+            out.push(Heard.Commit(move g.words))
+        } else if kind == "partial" {
+            // `tail` holds words from a faster, less careful pass. They come back in `open` a moment later.
+            g.add(event, "open")?
+            if g.to - g.from < FIRST_GUESS_SECS { g.words = [] }
+            out.push(Heard.Open(move g.words))
+        }
+    }
+    out
+}
+
+/// Microphone volume as people hear it: 0 is a quiet room, 1 is loud speech.
+pub fn loudness(sound: [f32]) -> f32 {
+    let power: f32 = 0.0
+    for s in sound { power += s * s }
+    let volume = std.f32.sqrt(power / std.num.max(sound.len, 1).to_f32())
+    if volume < 0.00001 { return 0.0 }
+    let decibels: f32 = 8.686 * std.f32.ln(volume)
+    std.f32.clamp((decibels + 50.0) / 34.0, 0.0, 1.0)
+}
