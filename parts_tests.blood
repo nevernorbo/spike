@@ -226,3 +226,19 @@ test "slowing down doesn't depend on how the sound arrives" {
     let nothing = Slower {}
     assert nothing.finish().len() > 0
 }
+
+test "the settings stop after the last page closes" {
+    let s = Stay { until: std.sync.Atomic.new<u64>(9), pages: std.sync.Atomic.new<u64>(0) }
+    s.heard("hello", 1000)
+    s.heard("hello", 1000)
+    s.heard("goodbye", 2000)
+    assert s.until.load(.Acquire) == 2000 + SILENCE_MS
+    s.heard("goodbye", 3000)
+    assert s.until.load(.Acquire) == 3000 + GOODBYE_MS
+    // These were still on their way.
+    s.heard("alive", 3001)
+    s.heard("settings", 3002)
+    assert s.until.load(.Acquire) == 3000 + GOODBYE_MS
+    s.heard("hello", 4000)
+    assert s.until.load(.Acquire) == 4000 + SILENCE_MS
+}

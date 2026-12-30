@@ -43,7 +43,7 @@ The icon on Linux needs a panel that shows tray icons: KDE, Waybar, or GNOME wit
 On Windows and macOS, pick "Settings" in the icon's menu. On Linux, run `spike settings`. A page opens in your browser where you choose the hotkey, push-to-talk keys, languages, names and whether Spike frees its memory while it waits.
 Changes are saved and used at once; names from the next time you start listening.
 
-Only your own computer can reach that page, at an address with a random code in it. The program behind it stops a minute and a half after you close the page, or after half an hour without it.
+Only your own computer can reach that page, at an address with a random code in it. The program behind it stops a few seconds after you close the page, or when you quit Spike.
 
 The page changes `config.toml`, in `%APPDATA%\Spike` on Windows and `~/.config/spike` elsewhere. You can also edit that yourself. Restart Spike afterwards.
 

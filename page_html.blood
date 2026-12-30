@@ -320,7 +320,8 @@ async function load() {
   for (const field in HINTS) say(field)
   $('all').hidden = false
 }
-load()
+// Also when the browser's Back button brings the page back.
+addEventListener('pageshow', () => ask('hello', 0).then(load).catch(lost))
 
 setInterval(() => ask('alive', 0).catch(lost), 20000)
 // Someone may have changed the file in the meantime.

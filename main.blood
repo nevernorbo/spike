@@ -27,6 +27,8 @@ extern service Desktop {
 
 const TOGGLE: u32 = 1
 const NEXT: u32 = 2
+/// Only asks whether Spike is there.
+const NONE: u32 = 0
 const QUIT: u32 = 3
 const RELOAD: u32 = 4
 const TALK: u32 = 5
