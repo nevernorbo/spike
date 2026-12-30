@@ -19,7 +19,7 @@ The first time you use a language, its model is downloaded: 30 to 40 MB, from Hu
 | Linux, X11 | Everything |
 | Linux, Wayland: Hyprland, Sway and others with the virtual keyboard protocol | Typing. Let your desktop run `spike toggle` for a key of your choice, such as `bind = SUPER, H, exec, spike toggle` in Hyprland. |
 | Linux, GNOME on Wayland | Only typing into X11 programs |
-| macOS 15 on Apple Silicon | Written, but not yet built or tried. Allow Spike to use the microphone and Accessibility. |
+| macOS 15 on Apple Silicon | Builds, but nobody has tried it yet. Allow Spike to use the microphone and Accessibility. |
 
 The icon on Linux needs a panel that shows tray icons: KDE, Waybar, or GNOME with the AppIndicator extension.
 

@@ -25,7 +25,8 @@ if [ "$(git -C $src rev-parse HEAD 2>/dev/null)" != $commit ] || [ ! -e $src/.gi
   git init -q $src
   git -C $src remote add origin https://github.com/dkaraush/tinyasr
   git -C $src config extensions.partialClone origin
-  git -C $src sparse-checkout set --no-cone /src/ /include/ /Cargo.toml /LICENSE
+  # Through a pipe, because Git Bash on Windows would turn /src/ into a Windows path.
+  printf '%s\n' /src/ /include/ /Cargo.toml /LICENSE | git -C $src sparse-checkout set --no-cone --stdin
   git -C $src fetch -q --depth 1 --filter=blob:none origin $commit
   git -C $src -c advice.detachedHead=false checkout -q FETCH_HEAD
 fi
