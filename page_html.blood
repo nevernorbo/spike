@@ -6,91 +6,118 @@ const PAGE: str = r#"<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <title>Spike settings</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' stroke='%23ff3b48' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M2 8v4M6 5v10M10 2v16M14 5v10M18 8v4'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%23ff3b48'%3E%3Cpath d='M2 6l1.7 4-1.7 4-1.7-4zM6 3.4l1.7 6.6-1.7 6.6-1.7-6.6zM10 0.4l1.7 9.6-1.7 9.6-1.7-9.6zM14 3.4l1.7 6.6-1.7 6.6-1.7-6.6zM18 6l1.7 4-1.7 4-1.7-4z'/%3E%3C/svg%3E">
 <style>
 :root {
-  --ground: #4a0618; --raised: #63122a; --ink: #ffece6; --quiet: #e3b8b9; --voice: #ff7a70;
+  --ground: #4a0618; --raised: #63122a; --edge: #330410; --ink: #ffece6; --quiet: #e3b8b9; --voice: #ff7a70;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: light) {
-  :root { --ground: #f8dfe1; --raised: #efc8cd; --ink: #3f0514; --quiet: #74303f; --voice: #c41434; color-scheme: light }
+  :root { --ground: #f8dfe1; --raised: #efc8cd; --edge: #d9a3ab; --ink: #3f0514; --quiet: #74303f; --voice: #c41434; color-scheme: light }
 }
 * { box-sizing: border-box }
 body {
-  margin: 0; padding: clamp(1.5rem, 5vw, 4rem) clamp(1.25rem, 8vw, 8rem) 4rem; background: var(--ground); color: var(--ink);
-  font: 1rem/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  margin: 0; padding: clamp(1.5rem, 12vh, 7rem) 1.5rem 3rem; background: var(--ground); color: var(--ink);
+  font: 1rem/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
-main { max-width: 46rem }
+main { max-width: 40rem; margin: 0 auto }
 [hidden] { display: none !important }
-:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px }
-.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
-.mark { display: block; width: 2.5rem; height: 2.5rem; stroke: var(--voice); stroke-width: 2.6; stroke-linecap: round }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px }
 
-section { margin-top: clamp(3rem, 8vh, 5rem) }
-h2 {
-  margin: 0 0 1.5rem; font: 400 clamp(2rem, 1.2rem + 3vw, 3.5rem)/1.1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  letter-spacing: -.022em; text-wrap: balance; overflow-wrap: break-word;
-}
-.note { margin: 1rem 0 0; min-height: 1.45em; color: var(--quiet); max-width: 38rem }
-.note.wrong, .notice { color: var(--ink); font-size: 1.125rem }
-.notice { max-width: 38rem; margin: 2rem 0 0; padding-left: 1rem; border-left: 4px solid var(--voice); overflow-wrap: anywhere }
+header { display: flex; align-items: center; gap: .75rem; margin-bottom: 2.5rem }
+h1 { margin: 0; font: 600 1.5rem/1.2 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -.01em }
+.mark { width: 1.75rem; height: 1.75rem; fill: var(--voice) }
+.mark path { transform-origin: center }
+.mark.heard path { animation: heard .45s ease-out }
+.mark path:nth-child(even) { animation-delay: .07s }
+@keyframes heard { 40% { transform: scaleY(.35) } 75% { transform: scaleY(1.12) } }
+#saved { margin-left: auto; color: var(--quiet) }
+.notice { margin: 0 0 2rem; padding: .875rem 1rem; border-radius: .5rem; background: var(--raised); overflow-wrap: anywhere }
 
-.keys { display: flex; flex-wrap: wrap; gap: .5rem }
-button, select, textarea { font: inherit; color: inherit; border: 0; background: var(--raised) }
-button, select { height: 3rem; padding: 0 1.25rem; border-radius: 1.5rem; cursor: pointer }
-select { appearance: none; padding-right: 2.75rem; background: var(--raised) no-repeat right 1.1rem center / .75rem
+.row { display: grid; grid-template-columns: 9rem minmax(0, 1fr); column-gap: 1.5rem; margin-bottom: 1.75rem }
+.label { padding-top: .5rem }
+.note { margin: .5rem 0 0; color: var(--quiet); font-size: .875rem }
+.note:empty { display: none }
+.note.wrong { color: var(--voice); font-size: 1rem }
+
+button, select, textarea { font: inherit; color: inherit; border: 0; border-radius: .5rem; background: var(--raised) }
+button, select { height: 2.5rem; padding: 0 .875rem; cursor: pointer }
+select { appearance: none; padding-right: 2.25rem; background: var(--raised) no-repeat right .875rem center / .625rem
   url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%23b0707c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E") }
 option { background: var(--ground); color: var(--ink) }
-.keys button { min-width: 4.5rem; transition: background-color .15s, color .15s }
-.keys button[aria-pressed="true"] { background: var(--ink); color: var(--ground) }
+textarea { display: block; width: 100%; padding: .5rem .875rem; resize: none }
+textarea::placeholder { color: var(--quiet); opacity: 1 }
 
-ol { list-style: none; margin: 0 0 1.25rem; padding: 0 }
-li { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; padding: .625rem 0 }
-li div { flex: 1 1 14rem }
-li strong { display: block; font-size: 1.375rem; font-weight: 400; line-height: 1.3 }
-li span { color: var(--quiet) }
+.caps { display: flex; gap: .375rem; padding: 0; background: none }
+kbd { display: grid; place-items: center; min-width: 2.5rem; height: 2.375rem; padding: 0 .75rem; font: inherit; border-radius: .5rem; background: var(--raised); box-shadow: 0 .1875rem 0 var(--edge) }
+.caps:active kbd { transform: translateY(.125rem); box-shadow: 0 .0625rem 0 var(--edge) }
+.off { padding: 0 .875rem; height: 2.5rem; line-height: 2.5rem; border-radius: .5rem; background: var(--raised); color: var(--quiet) }
+.keys { display: flex; flex-wrap: wrap; gap: .375rem }
+.done { background: none; color: var(--quiet) }
+.caps:hover > *, .done:hover { color: var(--voice) }
+[aria-pressed="true"] { background: var(--ink); color: var(--ground) }
 
-textarea { display: block; width: 100%; max-width: 32rem; padding: .875rem 1.25rem; border-radius: 1.5rem; font-size: 1.125rem; resize: vertical; field-sizing: content; min-height: 6.5rem }
-footer { margin-top: 4rem; color: var(--quiet); overflow-wrap: anywhere }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+.chips { display: flex; flex-wrap: wrap; gap: .375rem }
+.chips > * { border-radius: 1.25rem }
+.chip { display: flex; background: var(--raised); height: 2.5rem; line-height: 2.5rem }
+.chip.only { padding: 0 1rem }
+.chip button { background: none; border-radius: 1.25rem; padding: 0 .25rem 0 1rem }
+.chip button + button { padding: 0 .875rem 0 .5rem }
+.chip.first { background: var(--ink); color: var(--ground) }
+#add { width: 5.75rem; padding-left: 1rem }
+
+@media (max-width: 32rem) {
+  .row { grid-template-columns: minmax(0, 1fr) }
+  .label { padding: 0 0 .375rem }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important } }
 </style>
 
 <main>
-  <h1 class="unseen">Spike settings</h1>
-  <svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 8v4M6 5v10M10 2v16M14 5v10M18 8v4"/></svg>
+  <header>
+    <svg class="mark" id="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6l1.7 4-1.7 4-1.7-4z"/><path d="M6 3.4l1.7 6.6-1.7 6.6-1.7-6.6z"/><path d="M10 0.4l1.7 9.6-1.7 9.6-1.7-9.6z"/><path d="M14 3.4l1.7 6.6-1.7 6.6-1.7-6.6z"/><path d="M18 6l1.7 4-1.7 4-1.7-4z"/></svg>
+    <h1>Spike settings</h1>
+    <span id="saved" role="status"></span>
+  </header>
   <p class="notice" id="notice" role="alert" hidden></p>
   <div id="all" hidden>
-    <section>
-      <h2 id="press"></h2>
-      <div class="keys" role="group" aria-labelledby="press" id="hotkey"></div>
-      <p class="note" id="hotkey-note" role="status"></p>
-    </section>
-    <section>
-      <h2 id="hold"></h2>
-      <div class="keys" role="group" aria-labelledby="hold" id="push_to_talk"></div>
-      <p class="note" id="push_to_talk-note" role="status"></p>
-    </section>
-    <section>
-      <h2 id="speak"></h2>
-      <ol id="languages"></ol>
-      <select id="add" aria-label="Add a language"></select>
-      <p class="note" id="languages-note" role="status"></p>
-    </section>
-    <section>
-      <h2 id="spell"></h2>
-      <textarea id="names" rows="3" aria-labelledby="spell" aria-describedby="names-note" autocomplete="off" spellcheck="false"></textarea>
-      <p class="note" id="names-note" role="status"></p>
-    </section>
-    <section>
-      <h2 id="rest"></h2>
-      <div class="keys" role="group" aria-labelledby="rest" id="memory">
-        <button type="button" value="true">Free it</button>
-        <button type="button" value="false">Keep it ready</button>
-        <select id="after" aria-label="Free it after"></select>
+    <div class="row">
+      <span class="label" id="hotkey-label">Start and stop</span>
+      <div>
+        <button type="button" class="caps" id="hotkey-caps"></button>
+        <div class="keys" role="group" aria-labelledby="hotkey-label" id="hotkey" hidden></div>
+        <p class="note" id="hotkey-note" role="status"></p>
       </div>
-      <p class="note" id="free_memory-note" role="status"></p>
-    </section>
-    <footer id="file"></footer>
+    </div>
+    <div class="row">
+      <span class="label" id="push_to_talk-label">Hold to talk</span>
+      <div>
+        <button type="button" class="caps" id="push_to_talk-caps"></button>
+        <div class="keys" role="group" aria-labelledby="push_to_talk-label" id="push_to_talk" hidden></div>
+        <p class="note" id="push_to_talk-note" role="status"></p>
+      </div>
+    </div>
+    <div class="row">
+      <span class="label" id="languages-label">Languages</span>
+      <div>
+        <div class="chips" role="group" aria-labelledby="languages-label" id="languages"><select id="add" aria-label="Add a language"></select></div>
+        <p class="note" id="languages-note" role="status"></p>
+      </div>
+    </div>
+    <div class="row">
+      <label class="label" for="names">Names</label>
+      <div>
+        <textarea id="names" rows="1" placeholder="Names and rare words, one per line" aria-describedby="names-note" autocomplete="off" spellcheck="false"></textarea>
+        <p class="note" id="names-note" role="status"></p>
+      </div>
+    </div>
+    <div class="row">
+      <label class="label" for="after">Free memory</label>
+      <div>
+        <select id="after"></select>
+        <p class="note" id="free_memory-note" role="status"></p>
+      </div>
+    </div>
   </div>
 </main>
 
@@ -103,21 +130,21 @@ const MODS = {
   mac: { ctrl: 'Control', alt: 'Option', shift: 'Shift', super: 'Command' },
 }
 const KEYS = [...'abcdefghijklmnopqrstuvwxyz0123456789', 'space', ...Array.from({ length: 12 }, (_, i) => 'f' + (i + 1))]
+// What stands under a setting while nothing is wrong with it. Most need nothing.
 const HINTS = {
-  hotkey: 'The same keys stop it again.',
-  get push_to_talk() {
-    if (!chosen('push_to_talk')) return 'Push to talk is off. Pick a key, and Spike listens for as long as you hold it.'
-    return keys.push_to_talk.mods.size || info.system === 'linux' ? 'Your words appear when you let go. The other keys still work too.'
-      : 'Your words appear while you speak, and Spike stops when you let go. The other keys still work too.'
-  },
+  hotkey: '',
+  push_to_talk: '',
   get languages() {
-    return languages.length > 1 ? 'Click the icon with the other mouse button to switch while you work.' : 'Add another if you speak more than one.'
+    const facts = languages.length > 1 ? [`Starts in ${nameOf(languages[0])}.`] : []
+    const missing = languages.flatMap(code => {
+      const choice = info.choices.find(c => c.code === code.toLowerCase().split('-')[0])
+      return choice && !choice.here ? [`${nameOf(code)} (${choice.megabytes} MB)`] : []
+    })
+    if (missing.length) facts.push(`${new Intl.ListFormat('en').format(missing)} download${missing.length > 1 ? '' : 's'} on first use.`)
+    return facts.join(' ')
   },
-  names: 'Names and rare words, one on each line. Spike prefers these when it hears something close.',
-  get free_memory() {
-    return freeMemory ? `The speech model leaves memory after ${minutes(freeAfter)} without listening. It loads again when you press the hotkey, and nothing you say is lost.`
-      : 'The speech model stays in memory, so the first words come a moment sooner.'
-  },
+  names: '',
+  free_memory: '',
 }
 
 let info      // what Spike told us
@@ -128,19 +155,24 @@ let line = Promise.resolve(), waiting = 0, typing
 const languageNames = new Intl.DisplayNames(['en'], { type: 'language' })
 function nameOf(code) { try { return languageNames.of(code) } catch { return code } }
 const keyName = k => k === 'space' ? 'Space' : k.toUpperCase()
-const list = (items, type) => new Intl.ListFormat('en', { type }).format(items)
 
-function say(field, text, wrong) {
-  if (field === 'free_after') field = 'free_memory' // they share a note
+function say(field, wrong) {
   const note = $(field + '-note')
-  clearTimeout(note.timer)
-  note.textContent = text || HINTS[field]
+  note.textContent = wrong || HINTS[field]
   note.classList.toggle('wrong', !!wrong)
-  if (text && !wrong) note.timer = setTimeout(() => say(field), 4000)
+}
+let fading
+function confirmSaved(running) {
+  clearTimeout(fading)
+  $('saved').textContent = running ? 'Saved' : "Saved. Spike isn't running."
+  fading = setTimeout(() => $('saved').textContent = '', running ? 2500 : 6000)
+  $('mark').classList.remove('heard')
+  $('mark').getBoundingClientRect() // so that the animation starts again
+  $('mark').classList.add('heard')
 }
 
 function lost() {
-  $('notice').textContent = 'This page has lost Spike. Close it, and open the settings again from the icon.'
+  $('notice').textContent = 'This page has lost Spike. Open the settings again from the icon.'
   $('notice').hidden = false
   $('all').inert = true
 }
@@ -150,16 +182,20 @@ async function ask(path, body) {
   return r
 }
 
-// One at a time and in order, so the last change wins.
-function save(field, value) {
+// One at a time and in order, so the last change wins. `field` is where trouble is shown.
+function save(field, changes) {
   waiting++
   line = line.then(async () => {
-    const wish = { ...saved, [field]: value }
+    const wish = { ...saved, ...changes }
     const { trouble, running } = await (await ask('settings', wish)).json()
-    if (trouble) return say(field, trouble, true)
+    if (trouble) {
+      $('saved').textContent = ''
+      return say(field, trouble)
+    }
     saved = wish
     $('notice').hidden = true
-    say(field, running ? 'Saved.' : "Saved. Spike isn't running now.")
+    say(field)
+    confirmSaved(running)
   }).catch(lost).finally(() => waiting--)
 }
 
@@ -169,20 +205,32 @@ function chosen(field) {
   return key && [...Object.keys(MODS.linux).filter(m => mods.has(m)), key].join('+')
 }
 function drawKeys() {
-  const names = field => [...Object.entries(MODS[info.system]).filter(([m]) => keys[field].mods.has(m)).map(([, name]) => name), keyName(keys[field].key)].join('\u00a0+\u00a0')
-  $('press').textContent = `Press ${names('hotkey')} and speak`
-  $('hold').textContent = keys.push_to_talk.key ? `Hold ${names('push_to_talk')} while you speak` : 'Hold a key while you speak'
   for (const field in keys) {
-    for (const b of $(field).querySelectorAll('button')) b.setAttribute('aria-pressed', keys[field].mods.has(b.value))
-    $(field).querySelector('select').value = keys[field].key
+    const { mods, key } = keys[field], caps = $(field + '-caps')
+    const names = Object.entries(MODS[info.system]).filter(([m]) => mods.has(m)).map(([, name]) => name)
+    if (key) names.push(keyName(key))
+    caps.replaceChildren(...key ? names.map(n => make('kbd', n)) : [make('span', 'Off', { className: 'off' })])
+    caps.ariaLabel = `${$(field + '-label').textContent}: ${key ? names.join(' + ') : 'Off'}. Change`
+    for (const b of $(field).querySelectorAll('button[value]')) b.setAttribute('aria-pressed', mods.has(b.value))
+    $(field).querySelector('select').value = key
   }
+}
+// Shows the picker in the place of the keys, or the keys again.
+function pick(field, open) {
+  $(field).hidden = !open
+  $(field + '-caps').hidden = open
+  open ? $(field).querySelector('button').focus() : $(field + '-caps').focus()
+}
+for (const field of ['hotkey', 'push_to_talk']) {
+  $(field + '-caps').onclick = () => pick(field, true)
+  $(field).onkeydown = e => { if (e.key === 'Escape') pick(field, false) }
 }
 function keysChanged(field) {
   drawKeys()
   const now = chosen(field)
   // Such as Ctrl without a key yet, or back to how it was.
   if (!waiting && now === saved[field]) return say(field)
-  save(field, now)
+  save(field, { [field]: now })
 }
 function buildKeys(field) {
   const { mods } = keys[field]
@@ -192,54 +240,50 @@ function buildKeys(field) {
       onclick() { mods.delete(value) || mods.add(value); keysChanged(field) },
     })),
     make('select', '', { ariaLabel: 'Key', onchange() { keys[field].key = this.value; keysChanged(field) } }),
+    make('button', 'Done', { type: 'button', className: 'done', onclick() { pick(field, false) } }),
   )
-  if (field === 'push_to_talk') $(field).lastChild.append(make('option', 'Off', { value: '' }))
-  $(field).lastChild.append(...KEYS.map(k => make('option', keyName(k), { value: k })))
+  const select = $(field).querySelector('select')
+  if (field === 'push_to_talk') select.append(make('option', 'Off', { value: '' }))
+  select.append(...KEYS.map(k => make('option', keyName(k), { value: k })))
 }
 
 let languages
 function drawLanguages() {
-  const names = languages.map(nameOf)
-  $('speak').textContent = names.length > 4 ? `Speak any of ${names.length} languages` : `Speak ${list(names, 'disjunction')}`
-  $('languages').replaceChildren(...languages.map((code, i) => {
-    const li = make('li'), text = make('div'), choice = info.choices.find(c => c.code === code.toLowerCase().split('-')[0])
-    text.append(make('strong', names[i]))
-    const facts = []
-    if (i === 0 && languages.length > 1) facts.push('On when Spike starts.')
-    if (choice && !choice.here) facts.push(`Downloads ${choice.megabytes} MB the first time you use it.`)
-    if (facts.length) text.append(make('span', facts.join(' ')))
-    li.append(text)
-    if (i > 0) li.append(make('button', 'Start with this', { type: 'button', ariaLabel: `Start with ${names[i]}`, onclick() {
+  for (const old of $('languages').querySelectorAll('.chip')) old.remove()
+  $('add').before(...languages.map((code, i) => {
+    const name = nameOf(code)
+    if (languages.length === 1) return make('span', name, { className: 'chip only' })
+    const chip = make('span', '', { className: i ? 'chip' : 'chip first' })
+    const start = make('button', name, { type: 'button', title: `Start in ${name}`, onclick() {
+      if (!i) return
       languagesChanged([code, ...languages.filter(c => c !== code)])
       $('languages').querySelector('button').focus()
-    } }))
-    if (languages.length > 1) li.append(make('button', 'Remove', { type: 'button', ariaLabel: `Remove ${names[i]}`, onclick() {
+    } })
+    start.setAttribute('aria-pressed', !i)
+    chip.append(start, make('button', '\u00d7', { type: 'button', ariaLabel: `Remove ${name}`, title: `Remove ${name}`, onclick() {
       languagesChanged(languages.filter(c => c !== code))
       $('add').focus()
     } }))
-    return li
+    return chip
   }))
-  $('add').replaceChildren(make('option', 'Add a language', { value: '' }), ...info.choices.filter(c => !languages.includes(c.code))
+  $('add').replaceChildren(make('option', 'Add', { value: '' }), ...info.choices.filter(c => !languages.includes(c.code))
     .map(c => make('option', nameOf(c.code), { value: c.code })).sort((a, b) => a.text.localeCompare(b.text)))
 }
 function languagesChanged(now) {
   languages = now
   drawLanguages()
-  save('languages', now)
+  say('languages')
+  save('languages', { languages: now })
 }
 $('add').onchange = e => { if (e.target.value) languagesChanged([...languages, e.target.value]) }
 
 const namesNow = () => $('names').value.split('\n').map(n => n.trim()).filter(Boolean)
-function drawNames() {
-  const names = namesNow()
-  const some = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} others`] : names
-  $('spell').textContent = names.length ? `Spell ${list(some, 'conjunction')} right` : 'Spell names right'
-}
+function drawNames() { $('names').rows = Math.min(12, $('names').value.split('\n').length) }
 function saveNames() {
   if (!typing) return
   clearTimeout(typing)
   typing = 0
-  save('names', namesNow())
+  save('names', { names: namesNow() })
 }
 $('names').oninput = () => { drawNames(); clearTimeout(typing); typing = setTimeout(saveNames, 700) }
 $('names').onblur = saveNames
@@ -247,20 +291,15 @@ $('names').onblur = saveNames
 let freeMemory, freeAfter
 const minutes = n => n % 60 ? `${n} minute${n > 1 ? 's' : ''}` : `${n / 60} hour${n > 60 ? 's' : ''}`
 function drawMemory() {
-  $('rest').textContent = freeMemory ? 'Free memory while Spike waits' : 'Keep speech ready while Spike waits'
-  for (const b of $('memory').querySelectorAll('button')) b.setAttribute('aria-pressed', b.value === String(freeMemory))
   // The file may have a time that isn't one of the usual ones.
   const times = [...new Set([1, 2, 5, 10, 30, 60, freeAfter])].sort((a, b) => a - b)
-  $('after').replaceChildren(...times.map(n => make('option', `After ${minutes(n)}`, { value: n })))
-  $('after').value = freeAfter
-  $('after').hidden = !freeMemory
+  $('after').replaceChildren(...times.map(n => make('option', `After ${minutes(n)} idle`, { value: n })), make('option', 'Never', { value: '' }))
+  $('after').value = freeMemory ? freeAfter : ''
 }
-$('after').onchange = e => { freeAfter = Number(e.target.value); save('free_after', freeAfter) }
-for (const b of $('memory').querySelectorAll('button')) b.onclick = () => {
-  if (b.value === String(freeMemory)) return
-  freeMemory = b.value === 'true'
-  drawMemory()
-  save('free_memory', freeMemory)
+$('after').onchange = e => {
+  freeMemory = e.target.value !== ''
+  if (freeMemory) freeAfter = Number(e.target.value)
+  save('free_memory', { free_memory: freeMemory, free_after: freeAfter })
 }
 
 async function load() {
@@ -275,8 +314,7 @@ async function load() {
   freeMemory = info.free_memory
   freeAfter = info.free_after
   $('names').value = info.names.join('\n')
-  $('file').textContent = `These settings are in ${info.file}`
-  $('notice').textContent = `Spike can't use the settings file, so these are the usual settings. ${info.trouble} If you change something here, Spike starts a new file and keeps yours as config.old.toml.`
+  $('notice').textContent = `Spike can't read ${info.file}, so these are the usual settings. ${info.trouble} Changing something here starts a new file and keeps yours as config.old.toml.`
   $('notice').hidden = !info.trouble
   drawKeys(); drawLanguages(); drawNames(); drawMemory()
   for (const field in HINTS) say(field)

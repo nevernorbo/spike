@@ -1,4 +1,4 @@
-/// The icon in the tray or menu bar: a small voice print. It lies still in grey, and lights up and moves while you speak.
+/// The icon in the tray or menu bar: a small voice print of five needles. It lies still in grey, and lights up and moves while you speak.
 namespace spike
 
 @derive(Copy)
@@ -12,15 +12,15 @@ const RED: Ink = Ink { r: 255.0, g: 59.0, b: 72.0 }
 const AMBER: Ink = Ink { r: 245.0, g: 166.0, b: 35.0 }
 
 const BARS: u64 = 5
-/// Half of a bar's height at rest and at full volume, in parts of the icon's side.
-const LOW: [f32; 5] = [0.07, 0.16, 0.26, 0.16, 0.07]
-const HIGH: [f32; 5] = [0.26, 0.38, 0.47, 0.38, 0.26]
+/// Half of a needle's height at rest and at full volume, in parts of the icon's side.
+const LOW: [f32; 5] = [0.1, 0.19, 0.3, 0.19, 0.1]
+const HIGH: [f32; 5] = [0.24, 0.36, 0.48, 0.36, 0.24]
 
-/// How much of the pixel at `x`, `y` a bar with round ends covers.
+/// How much of the pixel at `x`, `y` a needle covers: a tall diamond, `half` high and `thick` wide from its middle.
 fn cover(x: f32, y: f32, middle: f32, half: f32, thick: f32, side: f32) -> f32 {
-    let dx = x - middle
-    let dy = std.f32.max(std.f32.abs(y - 0.5) - (half - thick), 0.0)
-    std.f32.clamp((thick - std.f32.sqrt(dx * dx + dy * dy)) * side + 0.5, 0.0, 1.0)
+    let inside = 1.0 - std.f32.abs(x - middle) / thick - std.f32.abs(y - 0.5) / half
+    let slope = std.f32.sqrt(1.0 / (thick * thick) + 1.0 / (half * half))
+    std.f32.clamp(inside / slope * side + 0.5, 0.0, 1.0)
 }
 
 /// Draws `side` x `side` pixels of red, green, blue and alpha. `tick` counts pictures, so that the bars don't all move alike.
@@ -44,9 +44,9 @@ pub fn draw(mood: Mood, tick: u64, side: u64) -> Vec<u8> {
                     }
                     // The bars fill up from the left.
                     .Loading { part } => if part * BARS.to_f32() > bar.to_f32() { color = AMBER }
-                    .Broken => { half = 0.07; color = AMBER }
+                    .Broken => { half = 0.1; color = AMBER }
                 }
-                let c = cover(x, y, 0.1 + 0.2 * bar.to_f32(), half, 0.065, side.to_f32())
+                let c = cover(x, y, 0.1 + 0.2 * bar.to_f32(), half, 0.088, side.to_f32())
                 if c > alpha { alpha = c; ink = color }
             }
             out.push(ink.r.to_u8())
