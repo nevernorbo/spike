@@ -40,8 +40,8 @@ The icon on Linux needs a panel that shows tray icons: KDE, Waybar, or GNOME wit
 
 ## Settings
 
-On Windows and macOS, pick "Settings" in the icon's menu. On Linux, run `spike settings`. A page opens in your browser where you choose the hotkey, push-to-talk keys, languages, names and whether Spike frees its memory while it waits.
-Changes are saved and used at once; names from the next time you start listening.
+On Windows and macOS, pick "Settings" in the icon's menu. On Linux, run `spike settings`. A page opens in your browser where you choose the hotkey, push-to-talk keys, languages, whether Spike frees its memory while it waits, and a vocabulary of names and rare words.
+Changes are saved and used at once; the vocabulary from the next time you start listening.
 
 Only your own computer can reach that page, at an address with a random code in it. The program behind it stops a few seconds after you close the page, or when you quit Spike.
 
@@ -56,7 +56,7 @@ free_memory = true
 free_after = 5
 ```
 
-`names` helps with names and rare words. `free_memory` lets go of the speech model after `free_after` minutes without listening, which is nearly all the memory Spike uses.
+`names` is the vocabulary: names and rare words that Spike should spell right. `free_memory` lets go of the speech model after `free_after` minutes without listening, which is nearly all the memory Spike uses.
 It loads again when you start listening, in about a tenth of a second. With `free_memory = false` it stays ready. The languages are:
 am, ar, as, az, ba, be, bg, bn, bs, cs, da, de, el, en, es, et, fa, fi, fr, gu, he, hi, hr, hu, hy, id, is, it, ja, ka, kk, km, kn, ko, ku, ky, lo,
 lt, lv, mk, ml, mn, mr, ms, my, nl, no, or, pa, pl, pt, ro, ru, si, sk, sl, sq, sr, sv, ta, te, tg, th, tk, tr, tt, uk, ur, uz, vi, yue, zh and af.

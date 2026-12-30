@@ -9,11 +9,11 @@ const PAGE: str = r#"<!DOCTYPE html>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%23ff3b48'%3E%3Cpath d='M2 6l1.7 4-1.7 4-1.7-4zM6 3.4l1.7 6.6-1.7 6.6-1.7-6.6zM10 0.4l1.7 9.6-1.7 9.6-1.7-9.6zM14 3.4l1.7 6.6-1.7 6.6-1.7-6.6zM18 6l1.7 4-1.7 4-1.7-4z'/%3E%3C/svg%3E">
 <style>
 :root {
-  --ground: #4a0618; --raised: #63122a; --edge: #330410; --ink: #ffece6; --quiet: #e3b8b9; --voice: #ff7a70;
+  --ground: #4a0618; --raised: #63122a; --edge: #330410; --well: #3a0412; --line: #a8606f; --ink: #ffece6; --quiet: #e3b8b9; --voice: #ff7a70;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: light) {
-  :root { --ground: #f8dfe1; --raised: #efc8cd; --edge: #d9a3ab; --ink: #3f0514; --quiet: #74303f; --voice: #c41434; color-scheme: light }
+  :root { --ground: #f8dfe1; --raised: #efc8cd; --edge: #d9a3ab; --well: #fff3f3; --line: #a8606f; --ink: #3f0514; --quiet: #74303f; --voice: #c41434; color-scheme: light }
 }
 * { box-sizing: border-box }
 body {
@@ -40,35 +40,41 @@ h1 { margin: 0; font: 600 1.5rem/1.2 "Segoe UI Variable Display", "Segoe UI", sy
 .note:empty { display: none }
 .note.wrong { color: var(--voice); font-size: 1rem }
 
-button, select, textarea { font: inherit; color: inherit; border: 0; border-radius: .5rem; background: var(--raised) }
-button, select { height: 2.5rem; padding: 0 .875rem; cursor: pointer }
-select { appearance: none; padding-right: 2.25rem; background: var(--raised) no-repeat right .875rem center / .625rem
+/* What you fill in has an outline, what you added is a filled chip, keys are keycaps, and other actions are underlined. */
+button, select, input { font: inherit; color: inherit; border: 0; background: none }
+button, select { cursor: pointer }
+select, input, .keys button[value], .off { height: 2.5rem; padding: 0 .875rem; border: 1px solid var(--line); border-radius: .5rem; background-color: var(--well) }
+select, input { width: 15rem; max-width: 100% }
+select { appearance: none; padding-right: 2.25rem; background: var(--well) no-repeat right .875rem center / .625rem
   url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%23b0707c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E") }
 option { background: var(--ground); color: var(--ink) }
-textarea { display: block; width: 100%; padding: .5rem .875rem; resize: none }
-textarea::placeholder { color: var(--quiet); opacity: 1 }
+input::placeholder { color: var(--quiet); opacity: 1 }
 
-.caps { display: flex; gap: .375rem; padding: 0; background: none }
+.caps { display: flex; gap: .375rem; padding: 0; border-radius: .5rem }
 kbd { display: grid; place-items: center; min-width: 2.5rem; height: 2.375rem; padding: 0 .75rem; font: inherit; border-radius: .5rem; background: var(--raised); box-shadow: 0 .1875rem 0 var(--edge) }
 .caps:active kbd { transform: translateY(.125rem); box-shadow: 0 .0625rem 0 var(--edge) }
-.off { padding: 0 .875rem; height: 2.5rem; line-height: 2.5rem; border-radius: .5rem; background: var(--raised); color: var(--quiet) }
+.off { display: grid; place-items: center; color: var(--quiet) }
 .keys { display: flex; flex-wrap: wrap; gap: .375rem }
-.done { background: none; color: var(--quiet) }
-.caps:hover > *, .done:hover { color: var(--voice) }
-[aria-pressed="true"] { background: var(--ink); color: var(--ground) }
+.keys select { width: 6.25rem }
+.keys button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--ground) }
+.done, .reset { height: 2.5rem; padding: 0; color: var(--quiet); text-decoration: underline 1px; text-underline-offset: .25em }
+.done { margin-left: .5rem }
+.reset { margin-left: 10.5rem }
+.caps:hover > *, .done:hover, .reset:hover { color: var(--voice) }
 
-.chips { display: flex; flex-wrap: wrap; gap: .375rem }
-.chips > * { border-radius: 1.25rem }
-.chip { display: flex; background: var(--raised); height: 2.5rem; line-height: 2.5rem }
-.chip.only { padding: 0 1rem }
-.chip button { background: none; border-radius: 1.25rem; padding: 0 .25rem 0 1rem }
-.chip button + button { padding: 0 .875rem 0 .5rem }
+.chips { display: flex; flex-wrap: wrap; gap: .375rem; margin-top: .625rem }
+.chips:empty { display: none }
+.chip { display: flex; max-width: 100%; height: 2rem; line-height: 2rem; border-radius: 1rem; background: var(--raised) }
 .chip.first { background: var(--ink); color: var(--ground) }
-#add { width: 5.75rem; padding-left: 1rem }
+.chip > * { padding: 0 .875rem; border-radius: 1rem }
+.chip > :not(:last-child) { padding-right: .25rem }
+.chip > .remove { padding: 0 .75rem 0 .375rem }
+.chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 
 @media (max-width: 32rem) {
   .row { grid-template-columns: minmax(0, 1fr) }
   .label { padding: 0 0 .375rem }
+  .reset { margin-left: 0 }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important } }
 </style>
@@ -100,15 +106,9 @@ kbd { display: grid; place-items: center; min-width: 2.5rem; height: 2.375rem; p
     <div class="row">
       <span class="label" id="languages-label">Languages</span>
       <div>
-        <div class="chips" role="group" aria-labelledby="languages-label" id="languages"><select id="add" aria-label="Add a language"></select></div>
+        <select id="add" aria-label="Add a language"></select>
+        <div class="chips" role="group" aria-labelledby="languages-label" id="languages"></div>
         <p class="note" id="languages-note" role="status"></p>
-      </div>
-    </div>
-    <div class="row">
-      <label class="label" for="names">Names</label>
-      <div>
-        <textarea id="names" rows="1" placeholder="Names and rare words, one per line" aria-describedby="names-note" autocomplete="off" spellcheck="false"></textarea>
-        <p class="note" id="names-note" role="status"></p>
       </div>
     </div>
     <div class="row">
@@ -118,6 +118,15 @@ kbd { display: grid; place-items: center; min-width: 2.5rem; height: 2.375rem; p
         <p class="note" id="free_memory-note" role="status"></p>
       </div>
     </div>
+    <div class="row">
+      <span class="label" id="names-label">Vocabulary</span>
+      <div>
+        <input id="word" placeholder="Add a word" aria-label="Add a name or rare word" aria-describedby="names-note" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <div class="chips" role="group" aria-labelledby="names-label" id="names"></div>
+        <p class="note" id="names-note" role="status"></p>
+      </div>
+    </div>
+    <button type="button" class="reset" id="reset"></button>
   </div>
 </main>
 
@@ -150,7 +159,7 @@ const HINTS = {
 let info      // what Spike told us
 let saved     // the settings in the file
 const keys = {} // the keys on the page by the name of their setting, which may not be valid ones yet: { mods, key }
-let line = Promise.resolve(), waiting = 0, typing
+let line = Promise.resolve(), waiting = 0
 
 const languageNames = new Intl.DisplayNames(['en'], { type: 'language' })
 function nameOf(code) { try { return languageNames.of(code) } catch { return code } }
@@ -195,6 +204,7 @@ function save(field, changes) {
     saved = wish
     $('notice').hidden = true
     say(field)
+    drawReset()
     confirmSaved(running)
   }).catch(lost).finally(() => waiting--)
 }
@@ -249,24 +259,26 @@ function buildKeys(field) {
 
 let languages
 function drawLanguages() {
-  for (const old of $('languages').querySelectorAll('.chip')) old.remove()
-  $('add').before(...languages.map((code, i) => {
+  $('languages').replaceChildren(...languages.map((code, i) => {
     const name = nameOf(code)
-    if (languages.length === 1) return make('span', name, { className: 'chip only' })
-    const chip = make('span', '', { className: i ? 'chip' : 'chip first' })
+    const chip = make('span', '', { className: i || languages.length === 1 ? 'chip' : 'chip first' })
+    if (languages.length === 1) {
+      chip.append(make('span', name))
+      return chip
+    }
     const start = make('button', name, { type: 'button', title: `Start in ${name}`, onclick() {
       if (!i) return
       languagesChanged([code, ...languages.filter(c => c !== code)])
       $('languages').querySelector('button').focus()
     } })
     start.setAttribute('aria-pressed', !i)
-    chip.append(start, make('button', '\u00d7', { type: 'button', ariaLabel: `Remove ${name}`, title: `Remove ${name}`, onclick() {
+    chip.append(start, make('button', '\u00d7', { type: 'button', className: 'remove', ariaLabel: `Remove ${name}`, title: `Remove ${name}`, onclick() {
       languagesChanged(languages.filter(c => c !== code))
       $('add').focus()
     } }))
     return chip
   }))
-  $('add').replaceChildren(make('option', 'Add', { value: '' }), ...info.choices.filter(c => !languages.includes(c.code))
+  $('add').replaceChildren(make('option', 'Add a language', { value: '' }), ...info.choices.filter(c => !languages.includes(c.code))
     .map(c => make('option', nameOf(c.code), { value: c.code })).sort((a, b) => a.text.localeCompare(b.text)))
 }
 function languagesChanged(now) {
@@ -277,16 +289,32 @@ function languagesChanged(now) {
 }
 $('add').onchange = e => { if (e.target.value) languagesChanged([...languages, e.target.value]) }
 
-const namesNow = () => $('names').value.split('\n').map(n => n.trim()).filter(Boolean)
-function drawNames() { $('names').rows = Math.min(12, $('names').value.split('\n').length) }
-function saveNames() {
-  if (!typing) return
-  clearTimeout(typing)
-  typing = 0
-  save('names', { names: namesNow() })
+let names
+function drawNames() {
+  $('names').replaceChildren(...names.map(name => {
+    const chip = make('span', '', { className: 'chip' })
+    chip.append(make('span', name), make('button', '\u00d7', { type: 'button', className: 'remove', ariaLabel: `Remove ${name}`, title: `Remove ${name}`, onclick() {
+      names = names.filter(n => n !== name)
+      drawNames()
+      $('word').focus()
+      save('names', { names })
+    } }))
+    return chip
+  }))
 }
-$('names').oninput = () => { drawNames(); clearTimeout(typing); typing = setTimeout(saveNames, 700) }
-$('names').onblur = saveNames
+// The names with what is in the box, one word each.
+const namesNow = () => [...new Set([...names, ...$('word').value.split(/[\s,;]+/).filter(Boolean)])]
+function addWords() {
+  const now = namesNow()
+  $('word').value = ''
+  if (now.length === names.length) return
+  names = now
+  drawNames()
+  save('names', { names })
+}
+$('word').oninput = e => { if (!e.isComposing && /[\s,;]/.test($('word').value)) addWords() }
+$('word').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) addWords() }
+$('word').onblur = addWords
 
 let freeMemory, freeAfter
 const minutes = n => n % 60 ? `${n} minute${n > 1 ? 's' : ''}` : `${n / 60} hour${n > 60 ? 's' : ''}`
@@ -302,22 +330,47 @@ $('after').onchange = e => {
   save('free_memory', { free_memory: freeMemory, free_after: freeAfter })
 }
 
-async function load() {
-  try { info = await (await ask('settings')).json() } catch { return lost() }
-  saved = { hotkey: info.hotkey, push_to_talk: info.push_to_talk, languages: info.languages, names: info.names, free_memory: info.free_memory, free_after: info.free_after }
+// What a reset replaced, until something else changes. Names are the user's own words, so a reset leaves them alone.
+let before
+function drawReset() {
+  const usual = Object.keys(saved).every(k => k === 'names' || JSON.stringify(saved[k]) === JSON.stringify(info.defaults[k]))
+  if (!usual) before = undefined
+  $('reset').textContent = before ? 'Undo reset' : 'Reset to defaults'
+  $('reset').hidden = usual && !before
+}
+$('reset').onclick = () => {
+  addWords()
+  // After what is still being saved, so that nothing of it is lost.
+  line.then(() => {
+    const now = { ...before || info.defaults, names: saved.names }
+    before = before ? undefined : saved
+    draw(now)
+    save('hotkey', now)
+  })
+}
+
+// Puts settings on the page.
+function draw(settings) {
   for (const field of ['hotkey', 'push_to_talk']) {
-    const mods = info[field].split('+'), key = mods.pop()
+    const mods = settings[field].split('+'), key = mods.pop()
     keys[field] = { mods: new Set(mods), key }
     buildKeys(field)
   }
-  languages = info.languages
-  freeMemory = info.free_memory
-  freeAfter = info.free_after
-  $('names').value = info.names.join('\n')
-  $('notice').textContent = `Spike can't read ${info.file}, so these are the usual settings. ${info.trouble} Changing something here starts a new file and keeps yours as config.old.toml.`
-  $('notice').hidden = !info.trouble
+  languages = settings.languages
+  freeMemory = settings.free_memory
+  freeAfter = settings.free_after
+  names = settings.names
   drawKeys(); drawLanguages(); drawNames(); drawMemory()
   for (const field in HINTS) say(field)
+}
+
+async function load() {
+  try { info = await (await ask('settings')).json() } catch { return lost() }
+  saved = { hotkey: info.hotkey, push_to_talk: info.push_to_talk, languages: info.languages, names: info.names, free_memory: info.free_memory, free_after: info.free_after }
+  $('notice').textContent = `Spike can't read ${info.file}, so these are the usual settings. ${info.trouble} Changing something here starts a new file and keeps yours as config.old.toml.`
+  $('notice').hidden = !info.trouble
+  draw(saved)
+  drawReset()
   $('all').hidden = false
 }
 // Also when the browser's Back button brings the page back.
@@ -325,12 +378,11 @@ addEventListener('pageshow', () => ask('hello', 0).then(load).catch(lost))
 
 setInterval(() => ask('alive', 0).catch(lost), 20000)
 // Someone may have changed the file in the meantime.
-addEventListener('visibilitychange', () => { if (!document.hidden && !waiting && !typing && !$('all').inert) load() })
+addEventListener('visibilitychange', () => { if (!document.hidden && !waiting && !$('word').value && !$('all').inert) load() })
 addEventListener('pagehide', () => {
   // An ordinary request would be dropped now.
-  if (typing) navigator.sendBeacon('settings', JSON.stringify({ ...saved, names: namesNow() }))
-  clearTimeout(typing)
-  typing = 0
+  if ($('word').value) navigator.sendBeacon('settings', JSON.stringify({ ...saved, names: namesNow() }))
+  $('word').value = ''
   navigator.sendBeacon('goodbye')
 })
 </script>

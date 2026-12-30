@@ -118,6 +118,9 @@ test "the settings page saves what is right and refuses the rest" {
     provide { std.sys.MemFs } {
         let first = load_settings("c")?
         assert first.names.is_empty()
+        let usual = shown("c", "m").defaults
+        assert usual.hotkey == first.hotkey.text() && usual.push_to_talk == "" && usual.languages == ["en"]
+        assert usual.names.is_empty() && usual.free_memory && usual.free_after == 5
         assert change("c", std.bytes.of_str("{\"hotkey\":\"ctrl+alt+d\",\"languages\":[\"nl\"],\"names\":[\" Zoë \",\"\"],\"free_memory\":false,\"push_to_talk\":\"\",\"free_after\":5}")) == ""
         let s = load_settings("c")?
         assert s.hotkey.text() == "ctrl+alt+d"

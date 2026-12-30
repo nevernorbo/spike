@@ -14,7 +14,7 @@ struct Wish { hotkey: str, push_to_talk: str, languages: Vec<str>, names: Vec<st
 struct Choice { code: str, megabytes: u64, here: bool }
 
 @derive(std.Json)
-struct Shown { system: str, file: str, trouble: str, hotkey: str, push_to_talk: str, languages: Vec<str>, names: Vec<str>, free_memory: bool, free_after: u64, choices: Vec<Choice> }
+struct Shown { system: str, file: str, trouble: str, hotkey: str, push_to_talk: str, languages: Vec<str>, names: Vec<str>, free_memory: bool, free_after: u64, choices: Vec<Choice>, defaults: Wish }
 
 /// `trouble` is empty if the settings were saved.
 @derive(std.Json)
@@ -33,7 +33,9 @@ fn shown(conf: str, dir: str) -> Shown needs { std.sys.Fs } {
     let system = match std.os.target() { .Windows => "windows", .MacOs => "mac", _ => "linux" }
     let file = std.path.join(conf, "config.toml")
     if system == "windows" { file = file.replace("/", "\\") }
-    Shown { system, file, trouble, hotkey: s.hotkey.text(), push_to_talk: s.held_text(), languages: s.languages, names: s.names, free_memory: s.free_memory, free_after: s.free_after, choices }
+    let d = usual_settings()
+    let defaults = Wish { hotkey: d.hotkey.text(), push_to_talk: d.held_text(), languages: d.languages, names: d.names, free_memory: d.free_memory, free_after: d.free_after }
+    Shown { system, file, trouble, hotkey: s.hotkey.text(), push_to_talk: s.held_text(), languages: s.languages, names: s.names, free_memory: s.free_memory, free_after: s.free_after, choices, defaults }
 }
 
 /// Changes the settings file. One that Spike couldn't read is kept as config.old.toml, and a new one is started.
