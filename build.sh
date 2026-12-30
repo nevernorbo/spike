@@ -62,4 +62,6 @@ if [ $target = macos-arm64 ]; then
   codesign --force -s - $app
   out=Spike.app
 fi
+# Under this name the same program installs itself.
+if [ $target = windows-x64 ]; then cp dist/spike.exe dist/spike-setup.exe; fi
 echo "dist/$out"

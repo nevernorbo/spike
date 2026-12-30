@@ -4,22 +4,24 @@ test "hotkeys" {
     assert Hotkey.parse("super+h")? == Hotkey { mods: 8, key: 72 }
     assert Hotkey.parse("Ctrl + Alt + Space")? == Hotkey { mods: 3, key: 32 }
     assert Hotkey.parse("f9")? == Hotkey { mods: 0, key: 265 }
-    assert Hotkey.parse("shift+f")? == Hotkey { mods: 4, key: 70 }
-    for bad in ["h", "super", "super+a+b", "super+f13", "super+é", "", "super++"] {
+    assert Hotkey.parse("alt+shift+f")? == Hotkey { mods: 6, key: 70 }
+    assert Hotkey.parse("shift+f2")? == Hotkey { mods: 4, key: 258 }
+    for h in ["ctrl+alt+shift+super+a", "super+space", "f12", "alt+0"] { assert Hotkey.parse(h)?.text() == h }
+    for bad in ["h", "shift+f", "super", "super+a+b", "super+f13", "super+é", "", "super++"] {
         assert (try Hotkey.parse(bad)).is_err()
     }
 }
 
 test "the settings file Spike writes can be read" {
     let s = Settings.parse(first_file())?
-    assert s.languages == ["en", "nl"]
-    assert s.names == ""
+    assert s.languages == ["en"]
+    assert s.names.is_empty()
 }
 
 test "settings" {
     let s = Settings.parse("hotkey = 'ctrl+alt+d'\nlanguages = ['nl', 'no-Nynorsk']\nnames = ['Zoë', 'Blood']\n")?
     assert s.hotkey == Hotkey { mods: 3, key: 68 }
-    assert s.names == "Zoë, Blood"
+    assert s.names == ["Zoë", "Blood"]
     for bad in ["languages = ['xx']", "languages = [1]", "hotkey = 'h'", "hotkey = "] {
         assert (try Settings.parse(bad)).is_err()
     }
@@ -91,4 +93,66 @@ test "the icon grows with the voice" {
     assert inked(draw(.Listening { loud: 0.0 }, 0, SIDE)) == rest
     assert inked(draw(.Listening { loud: 1.0 }, 0, SIDE)) > rest + 80
     assert draw(.Broken, 0, SIDE).len() == SIDE * SIDE * 4
+}
+
+test "saving keeps the comments, and names with quotes in them" {
+    let text = "# mine\nhotkey = 'f9' # quick\nlanguages = [\n  'nl', # first\n]\n"
+    let s = Settings { hotkey: Hotkey.parse("super+d")?, languages: ["en", "nl"], names: ["Zoë", "\"Q\" \\ Tab\t", "日本"] }
+    let out = s.write_into(text)?
+    assert out.contains("# mine")
+    assert out.contains("# quick")
+    let back = Settings.parse(out)?
+    assert back.hotkey == s.hotkey
+    assert back.languages == s.languages
+    assert back.names == s.names
+}
+
+test "the settings page saves what is right and refuses the rest" {
+    provide { std.sys.MemFs } {
+        let first = load_settings("c")?
+        assert first.names.is_empty()
+        assert change("c", std.bytes.of_str("{\"hotkey\":\"ctrl+alt+d\",\"languages\":[\"nl\"],\"names\":[\" Zoë \",\"\"]}")) == ""
+        let s = load_settings("c")?
+        assert s.hotkey.text() == "ctrl+alt+d"
+        assert s.languages == ["nl"]
+        assert s.names == ["Zoë"]
+        assert std.sys.Fs.read_text("c/config.toml")?.contains("# The languages you speak.")
+        for bad in ["{\"hotkey\":\"d\",\"languages\":[\"nl\"],\"names\":[]}", "{\"hotkey\":\"f9\",\"languages\":[\"xx\"],\"names\":[]}", "{}", "x"] {
+            assert change("c", std.bytes.of_str(bad)) != ""
+        }
+        assert load_settings("c")?.hotkey.text() == "ctrl+alt+d"
+        assert !std.sys.Fs.exists("c/config.old.toml")?
+    }
+}
+
+test "a settings file Spike can't read is kept" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("c")?
+        std.sys.write_text("c/config.toml", "names = ['Zoë'\n")?
+        assert shown("c", "m").trouble != ""
+        assert change("c", std.bytes.of_str("{\"hotkey\":\"f9\",\"languages\":[\"nl\"],\"names\":[]}")) == ""
+        assert std.sys.Fs.read_text("c/config.old.toml")? == "names = ['Zoë'\n"
+        assert load_settings("c")?.hotkey.text() == "f9"
+    }
+}
+
+test "the page offers every language once" {
+    provide { std.sys.MemFs } {
+        let all = shown("c", "m").choices
+        assert all.len() == 73
+        for c in all { assert model_for(c.code).is_some() && !c.here }
+    }
+}
+
+test "the installer knows itself by its name" {
+    assert is_setup("C:\\Users\\x\\Downloads\\Spike-Setup (1).exe")
+    assert !is_setup("C:\\setup\\spike.exe")
+}
+
+fn int_at(f: Vec<u8>, at: u64) -> u64 { f[at].to_u64() + f[at + 1].to_u64() * 256 + f[at + 2].to_u64() * 65536 }
+
+test "the icon file is as long as it says" {
+    let f = icon_file()
+    let last = 6 + 3 * 16
+    assert int_at(f, last + 8) + int_at(f, last + 12) == f.len()
 }

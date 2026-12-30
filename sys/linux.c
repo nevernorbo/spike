@@ -101,6 +101,7 @@ FN(int, XSync, void *, int);
 FN(void *, XSetErrorHandler, int (*)(void *, void *));
 FN(unsigned long, XDefaultRootWindow, void *);
 FN(int, XGrabKey, void *, int, unsigned, unsigned long, int, int, int);
+FN(int, XUngrabKey, void *, int, unsigned, unsigned long);
 FN(unsigned char, XKeysymToKeycode, void *, unsigned long);
 FN(unsigned long, XkbKeycodeToKeysym, void *, unsigned char, unsigned, unsigned);
 FN(int, XkbSetDetectableAutoRepeat, void *, int, int *);
@@ -126,7 +127,7 @@ static bool open_x(void) {
     void *lib = dlopen("libX11.so.6", RTLD_NOW), *test = dlopen("libXtst.so.6", RTLD_NOW);
     if (!lib || !test || !getenv("DISPLAY")) return false;
     if (!(GET(lib, XOpenDisplay) && GET(lib, XCloseDisplay) && GET(lib, XConnectionNumber) && GET(lib, XPending) && GET(lib, XNextEvent)
-          && GET(lib, XSync) && GET(lib, XSetErrorHandler) && GET(lib, XDefaultRootWindow) && GET(lib, XGrabKey) && GET(lib, XKeysymToKeycode)
+          && GET(lib, XSync) && GET(lib, XSetErrorHandler) && GET(lib, XDefaultRootWindow) && GET(lib, XGrabKey) && GET(lib, XUngrabKey) && GET(lib, XKeysymToKeycode)
           && GET(lib, XkbKeycodeToKeysym) && GET(lib, XkbSetDetectableAutoRepeat) && GET(lib, XkbGetState) && GET(lib, XDisplayKeycodes)
           && GET(lib, XGetKeyboardMapping) && GET(lib, XChangeKeyboardMapping) && GET(lib, XFree) && GET(lib, XQueryKeymap)
           && GET(lib, XGetInputFocus) && GET(lib, XQueryPointer) && GET(test, XTestFakeKeyEvent))) return false;
@@ -144,7 +145,9 @@ static bool open_x(void) {
     return true;
 }
 
-static void grab(uint32_t mods, uint32_t key) {
+static bool grab(uint32_t mods, uint32_t key) {
+    XUngrabKey(x, 0, 1 << 15, XDefaultRootWindow(x));  // any key, with anything held
+    hot_down = false;
     // Shift, Control, Mod1 (Alt) and Mod4 (Super), as X11 numbers them.
     unsigned m = (mods & MOD_SHIFT_ ? 1 : 0) | (mods & MOD_CTRL_ ? 4 : 0) | (mods & MOD_ALT_ ? 8 : 0) | (mods & MOD_SUPER_ ? 64 : 0);
     hot_code = XKeysymToKeycode(x, key > 256 ? 0xffbd + key - 256 : key >= 'A' && key <= 'Z' ? key + 32 : key);
@@ -153,7 +156,7 @@ static void grab(uint32_t mods, uint32_t key) {
     // Caps Lock (2) and Num Lock (16) must not matter.
     for (int i = 0; i < 4; i++) XGrabKey(x, hot_code, m | (i & 1 ? 2 : 0) | (i & 2 ? 16 : 0), XDefaultRootWindow(x), 0, 1, 1);
     XSync(x, 0);
-    if (x_failed || !hot_code) complain("Another program already uses the hotkey. Pick a different one in the settings file.");
+    return hot_code && !x_failed;
 }
 
 static bool is_mod(int code) {
@@ -610,13 +613,14 @@ void spike_menu(const uint8_t *names, size_t size, uint32_t on) { (void)names, (
 
 // ---- Everything together ----
 
+bool spike_hotkey(uint32_t mods, uint32_t key) { return !x || getenv("WAYLAND_DISPLAY") || grab(mods, key); }
 bool spike_open(uint32_t mods, uint32_t key) {
     if (!open_door()) return false;
     setsockopt(door, SOL_SOCKET, SO_PASSCRED, &(int){1}, sizeof(int));
     bell = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     bool wayland = getenv("WAYLAND_DISPLAY");
     open_wayland();
-    if (open_x() && !wayland) grab(mods, key);
+    if (open_x() && !spike_hotkey(mods, key)) complain("Another program already uses the hotkey. Pick a different one with: spike settings");
     if (wayland) complain("Wayland gives programs no hotkeys. In your desktop's settings, let a key run: spike toggle");
     if (wayland && !board) complain(x ? "This desktop only lets Spike type into X11 programs." : "This desktop doesn't let programs type.");
     if (!wayland && !x) complain("There is no desktop to type into.");
@@ -647,3 +651,11 @@ uint32_t spike_wait(int32_t ms) {
     }
     return first_event == last_event ? EV_NONE : events[first_event++ % 32];
 }
+
+// ---- Installing: only Windows needs it ----
+
+bool spike_ask(const uint8_t *text, size_t size) { (void)text, (void)size; return false; }
+void spike_tell(const uint8_t *text, size_t size) { (void)text, (void)size; }
+void spike_make_way(void) {}
+bool spike_install(const uint8_t *dir, size_t size) { (void)dir, (void)size; return false; }
+bool spike_uninstall(const uint8_t *dir, size_t size) { (void)dir, (void)size; return false; }

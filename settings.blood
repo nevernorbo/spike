@@ -4,7 +4,7 @@ namespace spike
 pub struct Settings {
     hotkey: Hotkey
     languages: Vec<str>
-    names: str = ""
+    names: Vec<str> = []
 }
 
 /// `mods` adds up Ctrl (1), Alt (2), Shift (4) and Super (8). `key` is a capital letter, a digit, a space, or 256 + n for Fn.
@@ -25,7 +25,7 @@ pub fn first_file() -> str {
 
     # The languages you speak. The first one is on when Spike starts, and the icon switches between them.
     # README.md lists all of them.
-    languages = ["en", "nl"]
+    languages = ["en"]
 
     # Names and rare words you use often, so they are spelled right.
     names = []
@@ -53,8 +53,19 @@ pub fn Hotkey.parse(text: str) -> Hotkey fails { BadSettings } {
         }
     }
     if h.key == 0 { fail BadSettings { why: "The hotkey \"$text\" has no key." } }
-    if h.mods == 0 && h.key < 256 { fail BadSettings { why: "The hotkey needs ctrl, alt, shift or super, or you couldn't type \"$text\" any more." } }
+    // Shift alone would take the capital.
+    if (h.mods == 0 || h.mods == 4) && h.key < 256 { fail BadSettings { why: "Add ctrl or alt to the hotkey. With only \"$text\" you couldn't type that any more." } }
     h
+}
+
+/// The hotkey as the settings file writes it.
+pub fn Hotkey.text(h: Hotkey) -> str {
+    let parts: Vec<str> = []
+    for (bit, name) in [(1u32, "ctrl"), (2u32, "alt"), (4u32, "shift"), (8u32, "super")] {
+        if h.mods & bit != 0 { parts.push(name.clone()) }
+    }
+    parts.push(if h.key > 256 { "f${h.key - 256}" } else if h.key == 32 { "space" } else { std.text.from_utf8_lossy([h.key.to_u8()]).lower() })
+    std.text.join(parts, "+")
 }
 
 fn strings(doc: toml.Value, key: str) -> Vec<str> fails { BadSettings } {
@@ -74,7 +85,7 @@ pub fn Settings.parse(text: str) -> Settings fails { BadSettings } {
         if model_for(l) is .None { fail BadSettings { why: "Spike doesn't know the language \"$l\"." } }
     }
     let hotkey = Hotkey.parse(doc.get_str("hotkey") ?? usual_hotkey())?
-    Settings { hotkey, languages, names: std.text.join(strings(doc, "names")?, ", ") }
+    Settings { hotkey, languages, names: strings(doc, "names")? }
 }
 
 /// The folders for the settings and for the speech models.
@@ -88,6 +99,15 @@ pub fn folders() -> (str, str) needs { std.sys.Env } {
             std.path.join(std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? std.path.join(home, ".local/share"), "spike"),
         ),
     }
+}
+
+fn quoted(list: Vec<str>) -> str { "[${std.text.join([std.json.encode(x) for x in list], ", ")}]" }
+
+/// The settings file with new settings in it. Everything else in it stays, such as comments.
+pub fn Settings.write_into(s: Settings, text: str) -> str fails { toml.EditError } {
+    let out = toml.set_value(text, "hotkey", std.json.encode(s.hotkey.text()))?
+    out = toml.set_value(out, "languages", quoted(s.languages))?
+    toml.set_value(out, "names", quoted(s.names))?
 }
 
 /// Reads the settings, after writing the file if there is none yet.

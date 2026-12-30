@@ -5,6 +5,11 @@
 #include <windows.h>
 #include <mmsystem.h>
 #include <shellapi.h>
+#include <initguid.h>
+#include <objbase.h>
+#include <shlobj.h>
+#include <knownfolders.h>
+#include <stdio.h>
 #include <string.h>
 
 static uint32_t events[32];
@@ -13,8 +18,7 @@ static SRWLOCK lock = SRWLOCK_INIT;
 static HANDLE bell;  // rings for events and for sound
 static HWND window;
 static DWORD thread;
-static UINT hot_mods, hot_key;
-static volatile LONG key_pressed;
+static volatile LONG hot_mods, hot_key, key_pressed;
 static wchar_t languages[1024];
 static UINT language;
 static NOTIFYICONDATAW icon = {.cbSize = sizeof icon};
@@ -36,13 +40,13 @@ static UINT mods_down(void) {
 static INPUT tap(WORD key, WORD scan, DWORD flags) { return (INPUT){.type = INPUT_KEYBOARD, .ki = {.wVk = key, .wScan = scan, .dwFlags = flags}}; }
 
 static LRESULT CALLBACK on_key(int code, WPARAM what, LPARAM data) {
-    static bool held;
+    static DWORD held;  // the hotkey while it is down, also if the settings change it meanwhile
     const KBDLLHOOKSTRUCT *k = (void *)data;
     if (code == HC_ACTION && !(k->flags & LLKHF_INJECTED)) {
         bool press = what == WM_KEYDOWN || what == WM_SYSKEYDOWN;
-        if (k->vkCode == hot_key && press && (held || mods_down() == hot_mods)) {
+        if (press && (held ? k->vkCode == held : k->vkCode == (DWORD)hot_key && mods_down() == (UINT)hot_mods)) {
             if (!held) {
-                held = true;
+                held = k->vkCode;
                 push(EV_TOGGLE);
                 // Windows would see its key go down and up with nothing in between, and open the Start menu. This key means nothing.
                 INPUT none[] = {tap(0xe8, 0, 0), tap(0xe8, 0, KEYEVENTF_KEYUP)};
@@ -50,7 +54,7 @@ static LRESULT CALLBACK on_key(int code, WPARAM what, LPARAM data) {
             }
             return 1;
         }
-        if (k->vkCode == hot_key && !press && held) { held = false; return 1; }
+        if (!press && held && k->vkCode == held) { held = 0; return 1; }
         bool mod = (k->vkCode >= VK_LSHIFT && k->vkCode <= VK_RMENU) || k->vkCode == VK_LWIN || k->vkCode == VK_RWIN;
         if (press && !mod) InterlockedExchange(&key_pressed, 1);
     }
@@ -86,12 +90,16 @@ static void open_menu(void) {
     SetForegroundWindow(window);
     UINT picked = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, window, NULL);
     DestroyMenu(m);
-    if (target) SetForegroundWindow(target);
     if (picked == OPEN_SETTINGS) {
-        wchar_t file[MAX_PATH];
-        ExpandEnvironmentStringsW(L"%APPDATA%\\Spike\\config.toml", file, MAX_PATH);
-        ShellExecuteW(NULL, L"open", L"notepad.exe", file, NULL, SW_SHOWNORMAL);
-    } else if (picked) push(picked);
+        wchar_t spike[MAX_PATH];
+        GetModuleFileNameW(NULL, spike, MAX_PATH);
+        // The browser may come to the front, so the window from before doesn't.
+        AllowSetForegroundWindow(ASFW_ANY);
+        ShellExecuteW(NULL, L"open", spike, L"settings", NULL, SW_SHOWNORMAL);
+        return;
+    }
+    if (target) SetForegroundWindow(target);
+    if (picked) push(picked);
 }
 
 static UINT taskbar_made;
@@ -134,11 +142,15 @@ bool spike_poke(uint32_t event) {
     HWND w = FindWindowW(L"SpikeWindow", NULL);
     return w && PostMessageW(w, POKE_CALL, event, 0);
 }
+bool spike_hotkey(uint32_t mods, uint32_t key) {
+    InterlockedExchange(&hot_mods, (LONG)mods);
+    InterlockedExchange(&hot_key, (LONG)(key > 256 ? VK_F1 + key - 257 : key));
+    return true;
+}
 bool spike_open(uint32_t mods, uint32_t key) {
     CreateMutexW(NULL, FALSE, L"Local\\Spike");
     if (GetLastError() == ERROR_ALREADY_EXISTS) return false;
-    hot_mods = mods;
-    hot_key = key > 256 ? VK_F1 + key - 257 : key;
+    spike_hotkey(mods, key);
     bell = CreateEventW(NULL, FALSE, FALSE, NULL);
     HANDLE ready = CreateEventW(NULL, FALSE, FALSE, NULL), t = CreateThread(NULL, 0, desk, ready, 0, &thread);
     SetThreadPriority(t, THREAD_PRIORITY_HIGHEST);
@@ -286,4 +298,102 @@ void spike_menu(const uint8_t *names, size_t size, uint32_t on) {
     languages[MultiByteToWideChar(CP_UTF8, 0, (const char *)names, (int)size, languages, 1023)] = 0;
     language = on;
     ReleaseSRWLockExclusive(&lock);
+}
+
+// ---- Installing, for this user only, so without administrator rights ----
+
+#define RUN_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+#define APPS_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Spike"
+enum { LONG_PATH = 1024 };
+
+static void widen(const uint8_t *text, size_t size, wchar_t *out, int room) {
+    out[MultiByteToWideChar(CP_UTF8, 0, (const char *)text, (int)size, out, room - 1)] = 0;
+}
+bool spike_ask(const uint8_t *text, size_t size) {
+    wchar_t wide[1024];
+    widen(text, size, wide, 1024);
+    return MessageBoxW(NULL, wide, L"Spike", MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES;
+}
+void spike_tell(const uint8_t *text, size_t size) {
+    wchar_t wide[1024];
+    widen(text, size, wide, 1024);
+    MessageBoxW(NULL, wide, L"Spike", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+}
+void spike_make_way(void) {
+    HWND w = FindWindowW(L"SpikeWindow", NULL);
+    if (!w) return;
+    DWORD id = 0;
+    GetWindowThreadProcessId(w, &id);
+    HANDLE p = OpenProcess(SYNCHRONIZE, FALSE, id);
+    PostMessageW(w, POKE_CALL, EV_QUIT, 0);
+    if (p) WaitForSingleObject(p, 10000), CloseHandle(p);
+}
+static bool set_text(HKEY k, const wchar_t *name, const wchar_t *text) {
+    return !RegSetValueExW(k, name, 0, REG_SZ, (const BYTE *)text, (DWORD)((wcslen(text) + 1) * sizeof *text));
+}
+static bool link_path(wchar_t *out) {
+    wchar_t *menu = NULL;
+    bool ok = SUCCEEDED(SHGetKnownFolderPath(&FOLDERID_Programs, 0, NULL, &menu));
+    if (ok) swprintf(out, LONG_PATH, L"%ls\\Spike.lnk", menu);
+    CoTaskMemFree(menu);
+    return ok;
+}
+static bool add_link(const wchar_t *exe, const wchar_t *ico) {
+    wchar_t at[LONG_PATH];
+    IShellLinkW *l = NULL;
+    IPersistFile *f = NULL;
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    if (!link_path(at) || FAILED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, &IID_IShellLinkW, (void **)&l))) return false;
+    l->lpVtbl->SetPath(l, exe);
+    l->lpVtbl->SetIconLocation(l, ico, 0);
+    l->lpVtbl->SetDescription(l, L"Types what you say");
+    bool ok = SUCCEEDED(l->lpVtbl->QueryInterface(l, &IID_IPersistFile, (void **)&f)) && SUCCEEDED(f->lpVtbl->Save(f, at, TRUE));
+    if (f) f->lpVtbl->Release(f);
+    l->lpVtbl->Release(l);
+    return ok;
+}
+bool spike_install(const uint8_t *folder, size_t size) {
+    wchar_t dir[512], self[LONG_PATH], exe[LONG_PATH], old[LONG_PATH], ico[LONG_PATH], text[LONG_PATH];
+    widen(folder, size, dir, 512);
+    GetModuleFileNameW(NULL, self, LONG_PATH);
+    swprintf(exe, LONG_PATH, L"%ls\\spike.exe", dir);
+    swprintf(old, LONG_PATH, L"%ls\\spike.old.exe", dir);
+    swprintf(ico, LONG_PATH, L"%ls\\spike.ico", dir);
+    if (_wcsicmp(self, exe)) {
+        // The settings page may still run from the old one. That can't be overwritten, but it can be renamed.
+        DeleteFileW(old);
+        if (!CopyFileW(self, exe, FALSE) && !(MoveFileExW(exe, old, MOVEFILE_REPLACE_EXISTING) && CopyFileW(self, exe, FALSE))) return false;
+    }
+    HKEY k;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, APPS_KEY, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL)) return false;
+    DWORD one = 1;
+    swprintf(text, LONG_PATH, L"\"%ls\" uninstall", exe);
+    bool ok = set_text(k, L"DisplayName", L"Spike") && set_text(k, L"DisplayIcon", ico) && set_text(k, L"InstallLocation", dir)
+           && set_text(k, L"UninstallString", text);
+    RegSetValueExW(k, L"NoModify", 0, REG_DWORD, (BYTE *)&one, sizeof one);
+    RegSetValueExW(k, L"NoRepair", 0, REG_DWORD, (BYTE *)&one, sizeof one);
+    RegCloseKey(k);
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, RUN_KEY, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL)) return false;
+    swprintf(text, LONG_PATH, L"\"%ls\"", exe);
+    ok = set_text(k, L"Spike", text) && ok;
+    RegCloseKey(k);
+    ok = add_link(exe, ico) && ok;
+    return (INT_PTR)ShellExecuteW(NULL, L"open", exe, NULL, dir, SW_SHOWNORMAL) > 32 && ok;
+}
+bool spike_uninstall(const uint8_t *folder, size_t size) {
+    wchar_t dir[512], at[LONG_PATH], line[4096], cmd[MAX_PATH];
+    widen(folder, size, dir, 512);
+    RegDeleteKeyW(HKEY_CURRENT_USER, APPS_KEY);
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, L"Spike");
+    if (link_path(at)) DeleteFileW(at);
+    // A program can't delete itself while it runs. Only our own files go, and the folder if nothing else is in it.
+    GetEnvironmentVariableW(L"ComSpec", cmd, MAX_PATH);
+    swprintf(line, 4096, L"cmd.exe /d /c \"ping -n 3 127.0.0.1 >nul & del /q \"%ls\\spike.exe\" \"%ls\\spike.old.exe\" \"%ls\\spike.ico\" & rd \"%ls\"\"", dir, dir, dir, dir);
+    STARTUPINFOW s = {.cb = sizeof s};
+    PROCESS_INFORMATION p;
+    SetCurrentDirectoryW(L"C:\\");
+    if (!CreateProcessW(cmd, line, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, L"C:\\", &s, &p)) return false;
+    CloseHandle(p.hThread);
+    CloseHandle(p.hProcess);
+    return true;
 }

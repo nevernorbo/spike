@@ -5,6 +5,7 @@ namespace spike
 extern service Desktop {
     fn poke(event: u32) -> bool = "spike_poke"
     fn open(mods: u32, key: u32) -> bool = "spike_open"
+    fn hotkey(mods: u32, key: u32) -> bool = "spike_hotkey"
     fn close() = "spike_close"
     fn trouble(mut out: [u8]) -> std.ffi.CSize = "spike_trouble"
     fn wait(ms: i32) -> u32 = "spike_wait"
@@ -16,11 +17,17 @@ extern service Desktop {
     fn side() -> u32 = "spike_side"
     fn show(pixels: [u8], side: u32, tip: [u8]) = "spike_show"
     fn menu(names: [u8], on: u32) = "spike_menu"
+    fn ask(text: [u8]) -> bool = "spike_ask"
+    fn tell(text: [u8]) = "spike_tell"
+    fn make_way() = "spike_make_way"
+    fn install(dir: [u8]) -> bool = "spike_install"
+    fn uninstall(dir: [u8]) -> bool = "spike_uninstall"
 }
 
 const TOGGLE: u32 = 1
 const NEXT: u32 = 2
 const QUIT: u32 = 3
+const RELOAD: u32 = 4
 const LANGUAGE: u32 = 16
 
 const HELP: str = "Spike types what you say.
@@ -28,6 +35,7 @@ const HELP: str = "Spike types what you say.
   spike            start; then press the hotkey, or click the icon
   spike toggle     start or stop listening, for a key set in your desktop
   spike next       go to the next language
+  spike settings   change the hotkey, languages and names, in your browser
   spike quit       stop Spike
   spike hear FILE.wav [LANGUAGE]
                    print what is said in a recording (16 kHz, 16-bit, mono)
@@ -35,6 +43,10 @@ const HELP: str = "Spike types what you say.
 
 struct App {
     settings: Settings
+    /// Where the settings file is.
+    conf: str
+    /// The settings have changed, but there was no time yet to read them.
+    stale: bool = false
     /// Where the speech models are.
     dir: str
     /// Which of the languages is on.
@@ -95,7 +107,8 @@ fn App.fetch(mut a: App) -> bool needs { Desktop, std.sys.Fs, std.sys.Process, s
         while done is .None {
             a.show(Mood.Loading { part: (before + f.arrived(a.dir)).to_f32() / whole.to_f32() })
             let event = Desktop.wait(250)
-            if event != 0 && event < LANGUAGE {
+            if event == RELOAD { a.stale = true }
+            else if event != 0 && event < LANGUAGE {
                 std.sys.IoChild.abort(move curl)
                 if event == QUIT { Desktop.close(); std.sys.Process.exit(0) }
                 return false
@@ -133,7 +146,7 @@ fn App.start(mut a: App) needs { Desktop, Tiny, std.sys.Fs, std.sys.Process, std
             a.model = .Some(load(a.language(), a.dir)?)
             a.loaded = file
         }
-        if a.model is .Some(m) { a.session = .Some(open_session(m, a.language(), a.settings.names)?) }
+        if a.model is .Some(m) { a.session = .Some(open_session(m, a.language(), std.text.join(a.settings.names, ", "))?) }
         // Spoken again without touching anything: go on behind the last sentence.
         a.typist = Typist { after: a.typist.after && !Desktop.moved() }
         a.heard = 0
@@ -196,12 +209,36 @@ fn App.speak(mut a: App, lang: u64) needs { Desktop, Tiny, std.sys.Fs, std.sys.P
     if on { a.start() } else { a.rest() }
 }
 
-fn run(move settings: Settings, dir: str, wrong: str) -> u8 needs { Desktop, Tiny, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+/// Reads the settings, and says what is wrong if they can't be used.
+fn read_settings(conf: str) -> (Settings, str) needs { std.sys.Fs } {
+    try { (load_settings(conf)?, "") } catch {
+        BadSettings { why } => (usual_settings(), why.clone()),
+        std.sys.IoError { path, kind } => (usual_settings(), "$path: $kind"),
+        std.Malformed { .. } => (usual_settings(), "The settings file isn't plain text."),
+    }
+}
+
+/// Uses the settings file as it is now. Names count from the next time you start listening.
+fn App.reload(mut a: App) needs { Desktop, Tiny, std.sys.Fs, std.sys.Stdio } {
+    a.stale = false
+    let (fresh, wrong) = read_settings(a.conf)
+    if wrong != "" { a.complain(wrong); return }
+    let now = a.language()
+    let at = fresh.languages.find_index { l => l == now }
+    if at is .None && a.session.is_some() { a.stop() }
+    a.note = if fresh.hotkey == a.settings.hotkey || Desktop.hotkey(fresh.hotkey.mods, fresh.hotkey.key) { "" } else { "Another program already uses the hotkey." }
+    a.settings = fresh
+    a.lang = at ?? 0
+    a.menu()
+    if a.session.is_none() { a.rest() }
+}
+
+fn run(move settings: Settings, conf: str, dir: str, wrong: str) -> u8 needs { Desktop, Tiny, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     if !Desktop.open(settings.hotkey.mods, settings.hotkey.key) {
         std.sys.Stdio.eprintln("Spike is already running.")
         return 1
     }
-    let a = App { settings, dir: dir.clone() }
+    let a = App { settings, conf: conf.clone(), dir: dir.clone() }
     let out: [u8; 512] = [0; 512]
     let n = Desktop.trouble(mut out).to_u64()
     if n > 0 { std.sys.Stdio.eprintln("spike: ${std.text.from_utf8_lossy(out[0..n])}") }
@@ -213,6 +250,7 @@ fn run(move settings: Settings, dir: str, wrong: str) -> u8 needs { Desktop, Tin
         if event == TOGGLE { if a.session.is_some() { a.stop() } else { a.start() } }
         else if event == NEXT { a.speak((a.lang + 1) % a.settings.languages.len()) }
         else if event >= LANGUAGE { a.speak((event - LANGUAGE).to_u64()) }
+        if event == RELOAD || a.stale { a.reload() }
         a.hear()
     }
     if a.session.is_some() { a.stop() }
@@ -273,13 +311,19 @@ pub fn main() -> u8 {
                 _ => { std.sys.Stdio.eprintln("spike: That didn't work."); 1u8 }
             }
         }
-        if what != "" { std.sys.Stdio.eprintln(HELP); return if what == "help" || what == "--help" { 0 } else { 2 } }
-        let wrong = ""
-        let settings = load_settings(conf) catch {
-            BadSettings { why } => { wrong = why.clone(); usual_settings() }
-            std.sys.IoError { path, kind } => { wrong = "$path: $kind"; usual_settings() }
-            std.Malformed { .. } => { wrong = "The settings file isn't plain text."; usual_settings() }
+        if std.os.target() is .Windows {
+            let program = std.sys.Process.self_path() ?? ""
+            if what == "install" || (what == "" && is_setup(program)) { return if install() { 0 } else { 1 } }
+            if what == "uninstall" { return if uninstall(dir) { 0 } else { 1 } }
         }
-        run(move settings, dir, wrong)
+        if what == "settings" {
+            return try { serve_settings(conf, dir)?; 0u8 } catch {
+                std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("spike: The settings don't open. $path $kind"); 1u8 }
+                _ => { std.sys.Stdio.eprintln("spike: The settings don't open."); 1u8 }
+            }
+        }
+        if what != "" { std.sys.Stdio.eprintln(HELP); return if what == "help" || what == "--help" { 0 } else { 2 } }
+        let (settings, wrong) = read_settings(conf)
+        run(move settings, conf, dir, wrong)
     }
 }

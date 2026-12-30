@@ -6,6 +6,17 @@ Press a key, speak, and the words appear where your cursor is. No window, no pop
 - **Works offline:** once a language has been downloaded, it no longer needs internet.
 - **Written in [Blood](https://github.com/anomalyco/blood)**, with one small C file per system for what only the system can do.
 
+## Install it on Windows
+
+Run `spike-setup.exe`. It asks once, needs no administrator rights, and puts Spike in the Start menu. From then on Spike starts when you sign in.
+You can turn that off in Windows' Settings, under Apps, Startup. Running a newer `spike-setup.exe` updates Spike.
+
+Windows may warn that it doesn't know the program, because it isn't signed. Pick "More info" and then "Run anyway".
+
+To remove Spike, use Windows' list of installed apps. That also deletes the speech models, but keeps your settings.
+
+`spike.exe` is the same program, and also works without installing.
+
 ## Use it
 
 Start Spike and press the hotkey: `Win+H` on Windows (instead of Windows' own dictation), `Super+H` on Linux with X11, `Ctrl+Option+H` on a Mac.
@@ -15,7 +26,7 @@ The first time you use a language, its model is downloaded: 30 to 40 MB, from Hu
 
 | System | What works |
 |---|---|
-| Windows 10 and 11 | Everything is built. The hotkey, microphone and typing still need a first try. Programs that run as administrator only accept text if Spike does too. |
+| Windows 10 and 11 | Everything. Programs that run as administrator only accept text if Spike does too. |
 | Linux, X11 | Everything |
 | Linux, Wayland: Hyprland, Sway and others with the virtual keyboard protocol | Typing. Let your desktop run `spike toggle` for a key of your choice, such as `bind = SUPER, H, exec, spike toggle` in Hyprland. |
 | Linux, GNOME on Wayland | Only typing into X11 programs |
@@ -25,11 +36,16 @@ The icon on Linux needs a panel that shows tray icons: KDE, Waybar, or GNOME wit
 
 ## Settings
 
-Spike writes `config.toml` when it first starts: in `%APPDATA%\Spike` on Windows and `~/.config/spike` elsewhere. Restart Spike after a change.
+On Windows and macOS, pick "Settings" in the icon's menu. On Linux, run `spike settings`. A page opens in your browser where you choose the hotkey, languages and names.
+Changes are saved and used at once; names from the next time you start listening.
+
+Only your own computer can reach that page, at an address with a random code in it. The program behind it stops a minute and a half after you close the page, or after half an hour without it.
+
+The page changes `config.toml`, in `%APPDATA%\Spike` on Windows and `~/.config/spike` elsewhere. You can also edit that yourself. Restart Spike afterwards.
 
 ```toml
 hotkey = "super+h"
-languages = ["en", "nl"]
+languages = ["en"]
 names = ["Zoë", "Hyprland"]
 ```
 
@@ -46,7 +62,7 @@ Rust is needed for tinyasr. If you don't have it, `build.sh` puts it in `.tools/
 ./build.sh               # this computer
 ./build.sh windows-x64   # Windows, from WSL
 blood test
-dist/spike hear recording.wav nl   # try it on a recording
+dist/spike hear recording.wav   # try it on a recording
 ```
 
 ## Where things are
@@ -57,6 +73,8 @@ dist/spike hear recording.wav nl   # try it on a recording
 | `ear.blood` | Talks to tinyasr and reads its answers |
 | `models.blood` | The speech models: which one for which language, downloading, checking |
 | `settings.blood` | The settings file |
+| `page.blood`, `page_html.blood` | The settings page: the small web server, and the page itself |
+| `install.blood` | Installing and removing on Windows |
 | `icon.blood` | Draws the icon |
 | `main.blood` | The program itself |
 | `sys/` | The hotkey, microphone, typing and icon of each system. `spike.h` says what each must do. |
@@ -69,4 +87,4 @@ dist/spike hear recording.wav nl   # try it on a recording
   On Wayland it can't know that, so there it never deletes.
 - Spike never presses Enter.
 - While listening it uses about half a processor core, up to one in long sentences. While waiting it uses none.
-- The Dutch model can't tell when a sentence ends, so the full stop comes after 1.6 seconds of silence.
+- Not every model can tell when a sentence ends. Then the full stop comes after 1.6 seconds of silence.

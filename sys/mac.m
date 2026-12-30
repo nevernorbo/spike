@@ -83,9 +83,7 @@ static bool open_door(void) {
 }
 - (void)pick:(NSMenuItem *)m { push((uint32_t)m.tag); }
 - (void)settings:(id)sender {
-    NSURL *file = [NSURL fileURLWithPath:[@"~/.config/spike/config.toml" stringByExpandingTildeInPath]];
-    [NSWorkspace.sharedWorkspace openURLs:@[file] withApplicationAtURL:[NSURL fileURLWithPath:@"/System/Applications/TextEdit.app"]
-                            configuration:NSWorkspaceOpenConfiguration.configuration completionHandler:nil];
+    [NSTask launchedTaskWithExecutableURL:NSBundle.mainBundle.executableURL arguments:@[@"settings"] error:nil terminationHandler:nil];
 }
 @end
 
@@ -127,6 +125,13 @@ size_t spike_trouble(uint8_t *out, size_t size) {
     memcpy(out, trouble, n);
     return n;
 }
+bool spike_hotkey(uint32_t mods, uint32_t key) {
+    static EventHotKeyRef hot;
+    if (hot) UnregisterEventHotKey(hot);
+    hot = NULL;
+    UInt32 m = (mods & MOD_CTRL_ ? controlKey : 0) | (mods & MOD_ALT_ ? optionKey : 0) | (mods & MOD_SHIFT_ ? shiftKey : 0) | (mods & MOD_SUPER_ ? cmdKey : 0);
+    return RegisterEventHotKey(key_code(key), m, (EventHotKeyID){'spik', 1}, GetApplicationEventTarget(), 0, &hot) == noErr;
+}
 bool spike_open(uint32_t mods, uint32_t key) {
     [NSApplication sharedApplication];
     if (!open_door()) return false;
@@ -141,10 +146,7 @@ bool spike_open(uint32_t mods, uint32_t key) {
     [item.button sendActionOn:NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp];
     EventTypeSpec kind = {kEventClassKeyboard, kEventHotKeyPressed};
     InstallApplicationEventHandler(on_hotkey, 1, &kind, NULL, NULL);
-    UInt32 m = (mods & MOD_CTRL_ ? controlKey : 0) | (mods & MOD_ALT_ ? optionKey : 0) | (mods & MOD_SHIFT_ ? shiftKey : 0) | (mods & MOD_SUPER_ ? cmdKey : 0);
-    EventHotKeyRef hot;
-    if (RegisterEventHotKey(key_code(key), m, (EventHotKeyID){'spik', 1}, GetApplicationEventTarget(), 0, &hot))
-        strlcpy(trouble, "Another program already uses the hotkey. Pick a different one in the settings file.\n", sizeof trouble);
+    if (!spike_hotkey(mods, key)) strlcpy(trouble, "Another program already uses the hotkey. Pick a different one in the settings.\n", sizeof trouble);
     // macOS asks the user, who has to allow it once.
     if (!AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef) @{(__bridge id)kAXTrustedCheckOptionPrompt: @YES}))
         strlcat(trouble, "Allow Spike under System Settings, Privacy & Security, Accessibility. Without it, Spike can't type.", sizeof trouble);
@@ -283,3 +285,11 @@ void spike_type(const uint8_t *text, size_t size) {
         }
     }
 }
+
+// ---- Installing: only Windows needs it ----
+
+bool spike_ask(const uint8_t *text, size_t size) { (void)text, (void)size; return false; }
+void spike_tell(const uint8_t *text, size_t size) { (void)text, (void)size; }
+void spike_make_way(void) {}
+bool spike_install(const uint8_t *dir, size_t size) { (void)dir, (void)size; return false; }
+bool spike_uninstall(const uint8_t *dir, size_t size) { (void)dir, (void)size; return false; }

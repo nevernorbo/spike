@@ -50,7 +50,7 @@ const MODELS: [(str, u64, str); 38] = [
     ("nl-sv-no-da-is-af", 38278216, "f3953e13b986071c11fc333ae6d9ca973fc0a67e9364fb5203e4ac7082e8d234"),
 ]
 
-/// The model for a language code, such as "en" or "nl". A code may name a variant: "no-Nynorsk" is in the file for "no".
+/// The model for a language code, such as "en". A code may name a variant: "no-Nynorsk" is in the file for "no".
 pub fn model_for(lang: str) -> Option<ModelFile> {
     let plain = lang.lower().split("-")[0].clone()
     for m in MODELS {

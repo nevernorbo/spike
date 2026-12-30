@@ -2,7 +2,16 @@
 Package {
     name: "spike"
     entry: "spike.main"
-    deps: [Dep { name: "toml", source: .Blood, caps: [] }]
+    deps: [
+        Dep { name: "toml", source: .Blood, caps: [] }
+        // For the settings page.
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+    grants: [
+        Grant { via: ["http", "schedule"], caps: [.Clock] }
+        Grant { via: ["http", "tls"], caps: [.Fs] }
+        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+    ]
     ffi: Ffi {
         symbols: ["spike_*", "tinyasr_*"]
         common: Link { include_dirs: ["sys"], lib_dirs: [".build/lib"], libs: ["tinyasr"] }
@@ -15,7 +24,7 @@ Package {
         windows: Link {
             c_sources: ["sys/win.c"]
             c_flags: ["-std=c23", "-DUNICODE", "-D_UNICODE", "-DWIN32_LEAN_AND_MEAN"]
-            libs: ["user32", "gdi32", "shell32", "winmm", "advapi32", "ntdll", "userenv", "ws2_32", "dbghelp"]
+            libs: ["user32", "gdi32", "shell32", "ole32", "winmm", "advapi32", "ntdll", "userenv", "ws2_32", "dbghelp"]
             ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
         }
     }
