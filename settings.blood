@@ -5,11 +5,17 @@ pub struct Settings {
     hotkey: Hotkey
     languages: Vec<str>
     names: Vec<str> = []
+    /// Let go of the speech model after `free_after` minutes without listening. Loading it again takes a moment.
+    free_memory: bool = true
+    free_after: u64 = 1
 }
 
 /// `mods` adds up Ctrl (1), Alt (2), Shift (4) and Super (8). `key` is a capital letter, a digit, a space, or 256 + n for Fn.
 @derive(Copy, Eq, Show)
 pub struct Hotkey { mods: u32, key: u32 }
+
+/// The most minutes `free_after` can be: a day.
+const LONGEST: i64 = 24 * 60
 
 /// What is wrong with the settings file.
 @derive(Show)
@@ -29,6 +35,10 @@ pub fn first_file() -> str {
 
     # Names and rare words you use often, so they are spelled right.
     names = []
+
+    # Free most of Spike's memory after this many minutes without listening. With false it keeps the speech model ready.
+    free_memory = true
+    free_after = 1
 
     """
 }
@@ -85,7 +95,17 @@ pub fn Settings.parse(text: str) -> Settings fails { BadSettings } {
         if model_for(l) is .None { fail BadSettings { why: "Spike doesn't know the language \"$l\"." } }
     }
     let hotkey = Hotkey.parse(doc.get_str("hotkey") ?? usual_hotkey())?
-    Settings { hotkey, languages, names: strings(doc, "names")? }
+    let free_memory = match doc.get("free_memory") {
+        .None => true,
+        .Some(.Bool { v }) => v,
+        _ => fail BadSettings { why: "\"free_memory\" has to be true or false, without quotes." },
+    }
+    let free_after = match doc.get("free_after") {
+        .None => 1,
+        .Some(.Int { v }) => if v >= 1 && v <= LONGEST { v.to_u64() } else { fail BadSettings { why: "\"free_after\" has to be from 1 to $LONGEST minutes." } },
+        _ => fail BadSettings { why: "\"free_after\" has to be a whole number of minutes." },
+    }
+    Settings { hotkey, languages, names: strings(doc, "names")?, free_memory, free_after }
 }
 
 /// The folders for the settings and for the speech models.
@@ -107,7 +127,9 @@ fn quoted(list: Vec<str>) -> str { "[${std.text.join([std.json.encode(x) for x i
 pub fn Settings.write_into(s: Settings, text: str) -> str fails { toml.EditError } {
     let out = toml.set_value(text, "hotkey", std.json.encode(s.hotkey.text()))?
     out = toml.set_value(out, "languages", quoted(s.languages))?
-    toml.set_value(out, "names", quoted(s.names))?
+    out = toml.set_value(out, "names", quoted(s.names))?
+    out = toml.set_value(out, "free_memory", "${s.free_memory}")?
+    toml.set_value(out, "free_after", "${s.free_after}")?
 }
 
 /// Reads the settings, after writing the file if there is none yet.

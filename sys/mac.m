@@ -6,6 +6,7 @@
 #import <AudioToolbox/AudioToolbox.h>
 #import <AVFoundation/AVFoundation.h>
 #import <Carbon/Carbon.h>
+#include <malloc/malloc.h>
 #include <os/lock.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -170,6 +171,8 @@ uint32_t spike_wait(int32_t ms) {
         return first_event == last_event ? EV_NONE : events[first_event++ % 32];
     }
 }
+
+void spike_give_back(void) { malloc_zone_pressure_relief(NULL, 0); }
 
 // ---- Microphone ----
 

@@ -76,6 +76,15 @@ footer { margin-top: 4rem; color: var(--quiet); overflow-wrap: anywhere }
       <textarea id="names" rows="3" aria-labelledby="spell" aria-describedby="names-note" autocomplete="off" spellcheck="false"></textarea>
       <p class="note" id="names-note" role="status"></p>
     </section>
+    <section>
+      <h2 id="rest"></h2>
+      <div class="keys" role="group" aria-labelledby="rest" id="memory">
+        <button type="button" value="true">Free it</button>
+        <button type="button" value="false">Keep it ready</button>
+        <select id="after" aria-label="Free it after"></select>
+      </div>
+      <p class="note" id="free_memory-note" role="status"></p>
+    </section>
     <footer id="file"></footer>
   </div>
 </main>
@@ -94,6 +103,10 @@ const HINTS = {
     return languages.length > 1 ? 'Click the icon with the other mouse button to switch while you work.' : 'Add another if you speak more than one.'
   },
   names: 'Names and rare words, one on each line. Spike prefers these when it hears something close.',
+  get free_memory() {
+    return freeMemory ? `The speech model leaves memory after ${minutes(freeAfter)} without listening. It loads again when you press the hotkey, and nothing you say is lost.`
+      : 'The speech model stays in memory, so the first words come a moment sooner.'
+  },
 }
 const KEYS = [...'abcdefghijklmnopqrstuvwxyz0123456789', 'space', ...Array.from({ length: 12 }, (_, i) => 'f' + (i + 1))]
 
@@ -108,6 +121,7 @@ const keyName = k => k === 'space' ? 'Space' : k.toUpperCase()
 const list = (items, type) => new Intl.ListFormat('en', { type }).format(items)
 
 function say(field, text, wrong) {
+  if (field === 'free_after') field = 'free_memory' // they share a note
   const note = $(field + '-note')
   clearTimeout(note.timer)
   note.textContent = text || HINTS[field]
@@ -207,18 +221,39 @@ function saveNames() {
 $('names').oninput = () => { drawNames(); clearTimeout(typing); typing = setTimeout(saveNames, 700) }
 $('names').onblur = saveNames
 
+let freeMemory, freeAfter
+const minutes = n => n % 60 ? `${n} minute${n > 1 ? 's' : ''}` : `${n / 60} hour${n > 60 ? 's' : ''}`
+function drawMemory() {
+  $('rest').textContent = freeMemory ? 'Free memory while Spike waits' : 'Keep speech ready while Spike waits'
+  for (const b of $('memory').querySelectorAll('button')) b.setAttribute('aria-pressed', b.value === String(freeMemory))
+  // The file may have a time that isn't one of the usual ones.
+  const times = [...new Set([1, 2, 5, 10, 30, 60, freeAfter])].sort((a, b) => a - b)
+  $('after').replaceChildren(...times.map(n => make('option', `After ${minutes(n)}`, { value: n })))
+  $('after').value = freeAfter
+  $('after').hidden = !freeMemory
+}
+$('after').onchange = e => { freeAfter = Number(e.target.value); save('free_after', freeAfter) }
+for (const b of $('memory').querySelectorAll('button')) b.onclick = () => {
+  if (b.value === String(freeMemory)) return
+  freeMemory = b.value === 'true'
+  drawMemory()
+  save('free_memory', freeMemory)
+}
+
 async function load() {
   try { info = await (await ask('settings')).json() } catch { return lost() }
-  saved = { hotkey: info.hotkey, languages: info.languages, names: info.names }
+  saved = { hotkey: info.hotkey, languages: info.languages, names: info.names, free_memory: info.free_memory, free_after: info.free_after }
   mods = new Set(info.hotkey.split('+'))
   key = [...mods].pop()
   mods.delete(key)
   languages = info.languages
+  freeMemory = info.free_memory
+  freeAfter = info.free_after
   $('names').value = info.names.join('\n')
   $('file').textContent = `These settings are in ${info.file}`
   $('notice').textContent = `Spike can't use the settings file, so these are the usual settings. ${info.trouble} If you change something here, Spike starts a new file and keeps yours as config.old.toml.`
   $('notice').hidden = !info.trouble
-  buildKeys(); drawHotkey(); drawLanguages(); drawNames()
+  buildKeys(); drawHotkey(); drawLanguages(); drawNames(); drawMemory()
   for (const field in HINTS) say(field)
   $('all').hidden = false
 }

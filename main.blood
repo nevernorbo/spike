@@ -9,6 +9,7 @@ extern service Desktop {
     fn close() = "spike_close"
     fn trouble(mut out: [u8]) -> std.ffi.CSize = "spike_trouble"
     fn wait(ms: i32) -> u32 = "spike_wait"
+    fn give_back() = "spike_give_back"
     fn listen(on: bool) -> bool = "spike_listen"
     fn hear(mut out: [f32]) -> std.ffi.CSize = "spike_hear"
     fn moved() -> bool = "spike_moved"
@@ -54,6 +55,8 @@ struct App {
     model: Option<Model> = .None
     /// The file `model` came from.
     loaded: str = ""
+    /// When Spike last listened, in milliseconds.
+    used: u64 = 0
     session: Option<Session> = .None
     typist: Typist = Typist {}
     /// Samples heard in this session.
@@ -131,6 +134,20 @@ fn load(lang: str, dir: str) -> Model needs { Tiny } fails { Deaf, std.Malformed
     load_model(std.path.join(dir, file.name), std.path.join(dir, pauses().name))?
 }
 
+/// Lets go of the speech model, which is nearly all the memory Spike uses.
+fn App.forget(mut a: App) needs { Tiny } {
+    if a.model is .Some(old) { Tiny.free(old) }
+    a.model = .None
+    a.loaded = ""
+}
+
+/// How many milliseconds the speech model may still stay. None if there is nothing to let go of.
+fn App.keeps(a: App, now: u64) -> Option<u64> {
+    if a.session.is_some() || a.model is .None || !a.settings.free_memory { return .None }
+    let keep = a.settings.free_after * 60 * 1000
+    .Some(keep - std.num.min(now - std.num.min(a.used, now), keep))
+}
+
 fn App.start(mut a: App) needs { Desktop, Tiny, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     a.note = ""
     try {
@@ -140,9 +157,7 @@ fn App.start(mut a: App) needs { Desktop, Tiny, std.sys.Fs, std.sys.Process, std
         a.show(Mood.Listening { loud: 0.0 })
         let file = if model_for(a.language()) is .Some(f) { f.name.clone() } else { "" }
         if a.loaded != file {
-            if a.model is .Some(old) { Tiny.free(old) }
-            a.model = .None
-            a.loaded = ""
+            a.forget()
             a.model = .Some(load(a.language(), a.dir)?)
             a.loaded = file
         }
@@ -233,7 +248,9 @@ fn App.reload(mut a: App) needs { Desktop, Tiny, std.sys.Fs, std.sys.Stdio } {
     if a.session.is_none() { a.rest() }
 }
 
-fn run(move settings: Settings, conf: str, dir: str, wrong: str) -> u8 needs { Desktop, Tiny, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
+
+fn run(move settings: Settings, conf: str, dir: str, wrong: str) -> u8 needs { Desktop, Tiny, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     if !Desktop.open(settings.hotkey.mods, settings.hotkey.key) {
         std.sys.Stdio.eprintln("Spike is already running.")
         return 1
@@ -245,13 +262,15 @@ fn run(move settings: Settings, conf: str, dir: str, wrong: str) -> u8 needs { D
     a.menu()
     if wrong == "" { a.rest() } else { a.complain(wrong) }
     while true {
-        let event = Desktop.wait(if a.session.is_some() { 200 } else { -1 })
+        let event = Desktop.wait(if a.session.is_some() { 200 } else if a.keeps(now_ms()) is .Some(ms) { ms.to_i32() } else { -1 })
         if event == QUIT { break }
         if event == TOGGLE { if a.session.is_some() { a.stop() } else { a.start() } }
         else if event == NEXT { a.speak((a.lang + 1) % a.settings.languages.len()) }
         else if event >= LANGUAGE { a.speak((event - LANGUAGE).to_u64()) }
         if event == RELOAD || a.stale { a.reload() }
         a.hear()
+        if a.session.is_some() { a.used = now_ms() }
+        if a.keeps(now_ms()) == .Some(0) { a.forget(); Desktop.give_back() }
     }
     if a.session.is_some() { a.stop() }
     Desktop.close()

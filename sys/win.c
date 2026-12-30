@@ -229,6 +229,9 @@ uint32_t spike_wait(int32_t ms) {
     }
 }
 
+// Windows takes big blocks back as soon as they are freed.
+void spike_give_back(void) {}
+
 // ---- Typing ----
 
 bool spike_moved(void) {

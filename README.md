@@ -40,7 +40,7 @@ The icon on Linux needs a panel that shows tray icons: KDE, Waybar, or GNOME wit
 
 ## Settings
 
-On Windows and macOS, pick "Settings" in the icon's menu. On Linux, run `spike settings`. A page opens in your browser where you choose the hotkey, languages and names.
+On Windows and macOS, pick "Settings" in the icon's menu. On Linux, run `spike settings`. A page opens in your browser where you choose the hotkey, languages, names and whether Spike frees its memory while it waits.
 Changes are saved and used at once; names from the next time you start listening.
 
 Only your own computer can reach that page, at an address with a random code in it. The program behind it stops a minute and a half after you close the page, or after half an hour without it.
@@ -51,9 +51,12 @@ The page changes `config.toml`, in `%APPDATA%\Spike` on Windows and `~/.config/s
 hotkey = "super+h"
 languages = ["en"]
 names = ["Zoë", "Hyprland"]
+free_memory = true
+free_after = 1
 ```
 
-`names` helps with names and rare words. The languages are:
+`names` helps with names and rare words. `free_memory` lets go of the speech model after `free_after` minutes without listening, which is nearly all the memory Spike uses.
+It loads again when you start listening, in about a tenth of a second. With `free_memory = false` it stays ready. The languages are:
 am, ar, as, az, ba, be, bg, bn, bs, cs, da, de, el, en, es, et, fa, fi, fr, gu, he, hi, hr, hu, hy, id, is, it, ja, ka, kk, km, kn, ko, ku, ky, lo,
 lt, lv, mk, ml, mn, mr, ms, my, nl, no, or, pa, pl, pt, ro, ru, si, sk, sl, sq, sr, sv, ta, te, tg, th, tk, tr, tt, uk, ur, uz, vi, yue, zh and af.
 

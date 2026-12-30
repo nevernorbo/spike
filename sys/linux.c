@@ -5,6 +5,7 @@
 #include "spike.h"
 #include <dlfcn.h>
 #include <errno.h>
+#include <malloc.h>
 #include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -651,6 +652,9 @@ uint32_t spike_wait(int32_t ms) {
     }
     return first_event == last_event ? EV_NONE : events[first_event++ % 32];
 }
+
+// The C library keeps freed memory for later, dozens of megabytes of it after a speech model.
+void spike_give_back(void) { malloc_trim(0); }
 
 // ---- Installing: only Windows needs it ----
 

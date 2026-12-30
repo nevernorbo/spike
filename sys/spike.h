@@ -19,6 +19,8 @@ void spike_close(void);
 size_t spike_trouble(uint8_t *out, size_t size);
 // Waits for something to happen: an event, sound from the microphone, or `ms` milliseconds (-1: no limit).
 uint32_t spike_wait(int32_t ms);
+// Gives memory that was freed back to the system, where that doesn't happen by itself.
+void spike_give_back(void);
 
 // Turns the microphone on or off. False if there is no microphone or it may not be used.
 bool spike_listen(bool on);
