@@ -4,8 +4,8 @@ namespace spike
 /// The desktop, in sys/. What each function does is written in sys/spike.h.
 extern service Desktop {
     fn poke(event: u32) -> bool = "spike_poke"
-    fn open(mods: u32, key: u32) -> bool = "spike_open"
-    fn hotkey(mods: u32, key: u32) -> bool = "spike_hotkey"
+    fn open() -> bool = "spike_open"
+    fn hotkey(which: u32, mods: u32, key: u32) -> bool = "spike_hotkey"
     fn close() = "spike_close"
     fn trouble(mut out: [u8]) -> std.ffi.CSize = "spike_trouble"
     fn wait(ms: i32) -> u32 = "spike_wait"
@@ -29,12 +29,16 @@ const TOGGLE: u32 = 1
 const NEXT: u32 = 2
 const QUIT: u32 = 3
 const RELOAD: u32 = 4
+const TALK: u32 = 5
+const HUSH: u32 = 6
 const LANGUAGE: u32 = 16
 
 const HELP: str = "Spike types what you say.
 
   spike            start; then press the hotkey, or click the icon
   spike toggle     start or stop listening, for a key set in your desktop
+  spike talk       start listening, for a key you hold; then let go of it with
+  spike hush       stop listening
   spike next       go to the next language
   spike settings   change the hotkey, languages and names, in your browser
   spike quit       stop Spike
@@ -60,6 +64,10 @@ struct App {
     session: Option<Session> = .None
     slower: Slower = Slower {}
     typist: Typist = Typist {}
+    /// The push-to-talk keys are down.
+    holding: bool = false
+    /// What to type once those keys are up, if it has to wait for that.
+    later: Option<Edit> = .None
     /// Samples heard in this session.
     heard: u64 = 0
     /// Pictures of the icon shown, and what the last one was.
@@ -112,6 +120,7 @@ fn App.fetch(mut a: App) -> bool needs { Desktop, std.sys.Fs, std.sys.Process, s
             a.show(Mood.Loading { part: (before + f.arrived(a.dir)).to_f32() / whole.to_f32() })
             let event = Desktop.wait(250)
             if event == RELOAD { a.stale = true }
+            else if event == TALK || event == HUSH { a.holding = event == TALK }
             else if event != 0 && event < LANGUAGE {
                 std.sys.IoChild.abort(move curl)
                 if event == QUIT { Desktop.close(); std.sys.Process.exit(0) }
@@ -152,7 +161,8 @@ fn App.keeps(a: App, now: u64) -> Option<u64> {
 fn App.start(mut a: App) needs { Desktop, Tiny, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     a.note = ""
     try {
-        if !a.fetch()? { a.rest(); return }
+        let held = a.holding
+        if !a.fetch()? || (held && !a.holding) { a.rest(); return }
         // From here on nothing is missed: sound waits while the model loads.
         if !Desktop.listen(true) { a.complain("There is no microphone, or Spike may not use it."); return }
         a.show(Mood.Listening { loud: 0.0 })
@@ -165,6 +175,7 @@ fn App.start(mut a: App) needs { Desktop, Tiny, std.sys.Fs, std.sys.Process, std
         if a.model is .Some(m) { a.session = .Some(open_session(m, a.language(), std.text.join(a.settings.names, ", "))?) }
         // Spoken again without touching anything: go on behind the last sentence.
         a.typist = Typist { after: a.typist.after && !Desktop.moved() }
+        a.later = if a.holding && a.waits() { .Some(Edit {}) } else { .None }
         a.heard = 0
         a.slower = Slower {}
     } catch {
@@ -180,14 +191,23 @@ fn App.fail_start(mut a: App, why: str) needs { Desktop, std.sys.Stdio } {
     a.complain(why)
 }
 
-fn App.apply(a: App, e: Edit) needs { Desktop } {
+/// Whether typing has to wait until the push-to-talk keys are up. With Ctrl held, letters would press shortcuts, and X11 gives
+/// everything typed to whoever has the held key. A single key such as F9 is in nobody's way.
+fn App.waits(a: App) -> bool {
+    let .Some(keys) = a.settings.push_to_talk else { return false }
+    keys.mods != 0 || std.os.target() is .Linux
+}
+
+fn App.apply(mut a: App, e: Edit) needs { Desktop } {
+    if a.later is .Some(before) { a.later = .Some(before.then(e)); return }
     if e.erase > 0 { Desktop.erase(e.erase.to_u32()) }
     if e.text != "" { Desktop.type_text(std.bytes.of_str(e.text)) }
 }
 
 fn App.take(mut a: App, json: str) needs { Desktop } {
     let at = a.heard.to_f64() / RATE.to_f64()
-    if Desktop.moved() { a.typist.moved() }
+    // What isn't typed yet can still change, wherever the cursor went.
+    if Desktop.moved() && a.later is .None { a.typist.moved() }
     for heard in read_events(json) ?? [] { a.apply(a.typist.hear(heard, at)) }
     a.apply(a.typist.wait(at))
 }
@@ -215,6 +235,9 @@ fn App.stop(mut a: App) needs { Desktop, Tiny } {
         Tiny.close(s)
     }
     a.session = .None
+    let last = if a.later is .Some(e) { e.clone() } else { Edit {} }
+    a.later = .None
+    a.apply(last)
     a.rest()
 }
 
@@ -236,6 +259,15 @@ fn read_settings(conf: str) -> (Settings, str) needs { std.sys.Fs } {
     }
 }
 
+/// Tells the desktop which keys to watch, and returns what is wrong with that.
+fn set_keys(s: Settings) -> str needs { Desktop } {
+    // The two may have been swapped.
+    let _ = Desktop.hotkey(1, 0, 0)
+    if !Desktop.hotkey(0, s.hotkey.mods, s.hotkey.key) { return "Another program already uses the hotkey. Pick a different one in the settings." }
+    if s.push_to_talk is .Some(h) && !Desktop.hotkey(1, h.mods, h.key) { return "Another program already uses the push-to-talk keys. Pick different ones in the settings." }
+    ""
+}
+
 /// Uses the settings file as it is now. Names count from the next time you start listening.
 fn App.reload(mut a: App) needs { Desktop, Tiny, std.sys.Fs, std.sys.Stdio } {
     a.stale = false
@@ -244,8 +276,15 @@ fn App.reload(mut a: App) needs { Desktop, Tiny, std.sys.Fs, std.sys.Stdio } {
     let now = a.language()
     let at = fresh.languages.find_index { l => l == now }
     if at is .None && a.session.is_some() { a.stop() }
-    a.note = if fresh.hotkey == a.settings.hotkey || Desktop.hotkey(fresh.hotkey.mods, fresh.hotkey.key) { "" } else { "Another program already uses the hotkey." }
+    let same = fresh.hotkey == a.settings.hotkey && fresh.push_to_talk == a.settings.push_to_talk
+    a.note = ""
     a.settings = fresh
+    if !same {
+        // Letting go of the old keys wouldn't be noticed any more.
+        a.holding = false
+        if a.session.is_some() { a.stop() }
+        a.note = set_keys(a.settings)
+    }
     a.lang = at ?? 0
     a.menu()
     if a.session.is_none() { a.rest() }
@@ -254,7 +293,7 @@ fn App.reload(mut a: App) needs { Desktop, Tiny, std.sys.Fs, std.sys.Stdio } {
 fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
 
 fn run(move settings: Settings, conf: str, dir: str, wrong: str) -> u8 needs { Desktop, Tiny, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    if !Desktop.open(settings.hotkey.mods, settings.hotkey.key) {
+    if !Desktop.open() {
         std.sys.Stdio.eprintln("Spike is already running.")
         return 1
     }
@@ -263,11 +302,20 @@ fn run(move settings: Settings, conf: str, dir: str, wrong: str) -> u8 needs { D
     let n = Desktop.trouble(mut out).to_u64()
     if n > 0 { std.sys.Stdio.eprintln("spike: ${std.text.from_utf8_lossy(out[0..n])}") }
     a.menu()
-    if wrong == "" { a.rest() } else { a.complain(wrong) }
+    let taken = set_keys(a.settings)
+    if wrong != "" { a.complain(wrong) } else if taken != "" { a.complain(taken) } else { a.rest() }
     while true {
         let event = Desktop.wait(if a.session.is_some() { 200 } else if a.keeps(now_ms()) is .Some(ms) { ms.to_i32() } else { -1 })
         if event == QUIT { break }
-        if event == TOGGLE { if a.session.is_some() { a.stop() } else { a.start() } }
+        if event == TOGGLE {
+            a.holding = false
+            if a.session.is_some() { a.stop() } else { a.start() }
+        }
+        else if event == TALK { if a.session.is_none() { a.holding = true; a.start() } }
+        else if event == HUSH {
+            if a.holding && a.session.is_some() { a.stop() }
+            a.holding = false
+        }
         else if event == NEXT { a.speak((a.lang + 1) % a.settings.languages.len()) }
         else if event >= LANGUAGE { a.speak((event - LANGUAGE).to_u64()) }
         if event == RELOAD || a.stale { a.reload() }
@@ -319,7 +367,7 @@ pub fn main() -> u8 {
         let args = std.os.args()
         let (conf, dir) = folders()
         let what = if args.len() > 0 { args[0].clone() } else { "" }
-        let event: u32 = match what { "toggle" => TOGGLE, "next" => NEXT, "quit" => QUIT, _ => 0 }
+        let event: u32 = match what { "toggle" => TOGGLE, "next" => NEXT, "talk" => TALK, "hush" => HUSH, "quit" => QUIT, _ => 0 }
         if event != 0 {
             if Desktop.poke(event) { return 0 }
             std.sys.Stdio.eprintln("Spike isn't running.")

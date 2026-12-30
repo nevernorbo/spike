@@ -18,6 +18,14 @@ pub struct Edit {
     text: str = ""
 }
 
+/// Both edits in one: `next` comes right after `e`.
+pub fn Edit.then(e: Edit, next: Edit) -> Edit {
+    let end = e.text.len()
+    let left = next.erase
+    while left > 0 && end > 0 { end = e.text.floor_char_boundary(end - 1); left -= 1 }
+    Edit { erase: e.erase + left, text: "${e.text[0..end]}${next.text}" }
+}
+
 /// How long a guess has to stay the same before it counts as settled. The first guess at a sentence can be any word at
 /// all, rude ones included, and stands for 0.3 seconds until the next one.
 const SETTLED_SECS: f64 = 0.6

@@ -18,7 +18,7 @@ static SRWLOCK lock = SRWLOCK_INIT;
 static HANDLE bell;  // rings for events and for sound
 static HWND window;
 static DWORD thread;
-static volatile LONG hot_mods, hot_key, key_pressed;
+static volatile LONG hot_mods[2], hot_key[2], key_pressed;
 static wchar_t languages[1024];
 static UINT language;
 static NOTIFYICONDATAW icon = {.cbSize = sizeof icon};
@@ -39,24 +39,31 @@ static UINT mods_down(void) {
 }
 static INPUT tap(WORD key, WORD scan, DWORD flags) { return (INPUT){.type = INPUT_KEYBOARD, .ki = {.wVk = key, .wScan = scan, .dwFlags = flags}}; }
 
+static bool is_mod(DWORD key) { return (key >= VK_LSHIFT && key <= VK_RMENU) || key == VK_LWIN || key == VK_RWIN; }
+// Windows would see its key go down and up with nothing in between, and open the Start menu. This key means nothing.
+static void hide_mods(void) { SendInput(2, (INPUT[]){tap(0xe8, 0, 0), tap(0xe8, 0, KEYEVENTF_KEYUP)}, sizeof(INPUT)); }
+
 static LRESULT CALLBACK on_key(int code, WPARAM what, LPARAM data) {
-    static DWORD held;  // the hotkey while it is down, also if the settings change it meanwhile
+    static DWORD held[2];  // our keys while they are down, also if the settings change them meanwhile
     const KBDLLHOOKSTRUCT *k = (void *)data;
     if (code == HC_ACTION && !(k->flags & LLKHF_INJECTED)) {
         bool press = what == WM_KEYDOWN || what == WM_SYSKEYDOWN;
-        if (press && (held ? k->vkCode == held : k->vkCode == (DWORD)hot_key && mods_down() == (UINT)hot_mods)) {
-            if (!held) {
-                held = k->vkCode;
-                push(EV_TOGGLE);
-                // Windows would see its key go down and up with nothing in between, and open the Start menu. This key means nothing.
-                INPUT none[] = {tap(0xe8, 0, 0), tap(0xe8, 0, KEYEVENTF_KEYUP)};
-                SendInput(2, none, sizeof *none);
-            }
+        for (int i = 0; i < 2; i++) {
+            if (k->vkCode != held[i]) continue;
+            // Holding a key down presses it again and again.
+            if (press) return 1;
+            held[i] = 0;
+            if (i == KEYS_TALK) push(EV_HUSH);
             return 1;
         }
-        if (!press && held && k->vkCode == held) { held = 0; return 1; }
-        bool mod = (k->vkCode >= VK_LSHIFT && k->vkCode <= VK_RMENU) || k->vkCode == VK_LWIN || k->vkCode == VK_RWIN;
-        if (press && !mod) InterlockedExchange(&key_pressed, 1);
+        for (int i = 0; press && i < 2; i++) {
+            if (k->vkCode != (DWORD)hot_key[i] || mods_down() != (UINT)hot_mods[i]) continue;
+            held[i] = k->vkCode;
+            push(i == KEYS_TALK ? EV_TALK : EV_TOGGLE);
+            hide_mods();
+            return 1;
+        }
+        if (press && !is_mod(k->vkCode)) InterlockedExchange(&key_pressed, 1);
     }
     return CallNextHookEx(NULL, code, what, data);
 }
@@ -142,15 +149,14 @@ bool spike_poke(uint32_t event) {
     HWND w = FindWindowW(L"SpikeWindow", NULL);
     return w && PostMessageW(w, POKE_CALL, event, 0);
 }
-bool spike_hotkey(uint32_t mods, uint32_t key) {
-    InterlockedExchange(&hot_mods, (LONG)mods);
-    InterlockedExchange(&hot_key, (LONG)(key > 256 ? VK_F1 + key - 257 : key));
+bool spike_hotkey(uint32_t which, uint32_t mods, uint32_t key) {
+    InterlockedExchange(&hot_mods[which], (LONG)mods);
+    InterlockedExchange(&hot_key[which], (LONG)(key > 256 ? VK_F1 + key - 257 : key));
     return true;
 }
-bool spike_open(uint32_t mods, uint32_t key) {
+bool spike_open(void) {
     CreateMutexW(NULL, FALSE, L"Local\\Spike");
     if (GetLastError() == ERROR_ALREADY_EXISTS) return false;
-    spike_hotkey(mods, key);
     bell = CreateEventW(NULL, FALSE, FALSE, NULL);
     HANDLE ready = CreateEventW(NULL, FALSE, FALSE, NULL), t = CreateThread(NULL, 0, desk, ready, 0, &thread);
     SetThreadPriority(t, THREAD_PRIORITY_HIGHEST);

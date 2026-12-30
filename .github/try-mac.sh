@@ -16,7 +16,7 @@ screencapture -x dist/mac.png || true
 sleep 3
 url=$(grep -o 'http://.*' settings.txt)
 curl -fsS "${url}settings" | grep -q '"system":"mac"'
-curl -fsS --data-raw '{"hotkey":"ctrl+alt+j","languages":["en"],"names":[]}' "${url}settings" | tee saved.txt
+curl -fsS --data-raw '{"hotkey":"ctrl+alt+j","languages":["en"],"names":[],"push_to_talk":"f9","free_memory":true,"free_after":1}' "${url}settings" | tee saved.txt
 grep -q '"running":true' saved.txt
 screencapture -x dist/mac-settings.png || true
 "$spike" quit

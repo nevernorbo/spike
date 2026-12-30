@@ -5,15 +5,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { EV_NONE, EV_TOGGLE, EV_NEXT, EV_QUIT, EV_RELOAD, EV_LANGUAGE = 16 };  // EV_LANGUAGE + i: language i was picked
+enum { EV_NONE, EV_TOGGLE, EV_NEXT, EV_QUIT, EV_RELOAD, EV_TALK, EV_HUSH, EV_LANGUAGE = 16 };  // EV_LANGUAGE + i: language i was picked
+enum { KEYS_TOGGLE, KEYS_TALK };  // press to start and stop (EV_TOGGLE), or hold to talk (EV_TALK, and EV_HUSH when it is let go)
 enum { MOD_CTRL_ = 1, MOD_ALT_ = 2, MOD_SHIFT_ = 4, MOD_SUPER_ = 8 };
 
 // Sends an event to the Spike that is already running. False if there is none.
 bool spike_poke(uint32_t event);
-// Starts the icon and the hotkey. `key` is a capital letter, a digit, a space, or 256 + n for Fn. False if Spike already runs.
-bool spike_open(uint32_t mods, uint32_t key);
-// Changes the hotkey. False if another program already uses it.
-bool spike_hotkey(uint32_t mods, uint32_t key);
+// Starts the icon. False if Spike already runs.
+bool spike_open(void);
+// Sets the keys for one of the KEYS_. `key` is a capital letter, a digit, a space, or 256 + n for Fn; 0 for no keys. False if
+// another program already uses them.
+bool spike_hotkey(uint32_t which, uint32_t mods, uint32_t key);
 void spike_close(void);
 // What doesn't work on this desktop, as text for the user. Returns its length.
 size_t spike_trouble(uint8_t *out, size_t size);

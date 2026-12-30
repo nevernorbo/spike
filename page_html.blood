@@ -62,8 +62,13 @@ footer { margin-top: 4rem; color: var(--quiet); overflow-wrap: anywhere }
   <div id="all" hidden>
     <section>
       <h2 id="press"></h2>
-      <div class="keys" role="group" aria-labelledby="press" id="keys"></div>
+      <div class="keys" role="group" aria-labelledby="press" id="hotkey"></div>
       <p class="note" id="hotkey-note" role="status"></p>
+    </section>
+    <section>
+      <h2 id="hold"></h2>
+      <div class="keys" role="group" aria-labelledby="hold" id="push_to_talk"></div>
+      <p class="note" id="push_to_talk-note" role="status"></p>
     </section>
     <section>
       <h2 id="speak"></h2>
@@ -97,8 +102,14 @@ const MODS = {
   linux: { ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift', super: 'Super' },
   mac: { ctrl: 'Control', alt: 'Option', shift: 'Shift', super: 'Command' },
 }
+const KEYS = [...'abcdefghijklmnopqrstuvwxyz0123456789', 'space', ...Array.from({ length: 12 }, (_, i) => 'f' + (i + 1))]
 const HINTS = {
   hotkey: 'The same keys stop it again.',
+  get push_to_talk() {
+    if (!chosen('push_to_talk')) return 'Push to talk is off. Pick a key, and Spike listens for as long as you hold it.'
+    return keys.push_to_talk.mods.size || info.system === 'linux' ? 'Your words appear when you let go. The other keys still work too.'
+      : 'Your words appear while you speak, and Spike stops when you let go. The other keys still work too.'
+  },
   get languages() {
     return languages.length > 1 ? 'Click the icon with the other mouse button to switch while you work.' : 'Add another if you speak more than one.'
   },
@@ -108,11 +119,10 @@ const HINTS = {
       : 'The speech model stays in memory, so the first words come a moment sooner.'
   },
 }
-const KEYS = [...'abcdefghijklmnopqrstuvwxyz0123456789', 'space', ...Array.from({ length: 12 }, (_, i) => 'f' + (i + 1))]
 
 let info      // what Spike told us
 let saved     // the settings in the file
-let mods, key // the hotkey on the page, which may not be a valid one yet
+const keys = {} // the keys on the page by the name of their setting, which may not be valid ones yet: { mods, key }
 let line = Promise.resolve(), waiting = 0, typing
 
 const languageNames = new Intl.DisplayNames(['en'], { type: 'language' })
@@ -153,25 +163,38 @@ function save(field, value) {
   }).catch(lost).finally(() => waiting--)
 }
 
-function drawHotkey() {
-  const names = MODS[info.system]
-  $('press').textContent = `Press ${[...Object.keys(names).filter(m => mods.has(m)).map(m => names[m]), keyName(key)].join('\u00a0+\u00a0')} and speak`
-  for (const b of $('keys').querySelectorAll('button')) b.setAttribute('aria-pressed', mods.has(b.value))
-  $('keys').querySelector('select').value = key
+// As the settings file writes them. Empty without a key, which turns push to talk off.
+function chosen(field) {
+  const { mods, key } = keys[field]
+  return key && [...Object.keys(MODS.linux).filter(m => mods.has(m)), key].join('+')
 }
-function hotkeyChanged() {
-  drawHotkey()
-  save('hotkey', [...Object.keys(MODS.linux).filter(m => mods.has(m)), key].join('+'))
+function drawKeys() {
+  const names = field => [...Object.entries(MODS[info.system]).filter(([m]) => keys[field].mods.has(m)).map(([, name]) => name), keyName(keys[field].key)].join('\u00a0+\u00a0')
+  $('press').textContent = `Press ${names('hotkey')} and speak`
+  $('hold').textContent = keys.push_to_talk.key ? `Hold ${names('push_to_talk')} while you speak` : 'Hold a key while you speak'
+  for (const field in keys) {
+    for (const b of $(field).querySelectorAll('button')) b.setAttribute('aria-pressed', keys[field].mods.has(b.value))
+    $(field).querySelector('select').value = keys[field].key
+  }
 }
-function buildKeys() {
-  $('keys').replaceChildren(
+function keysChanged(field) {
+  drawKeys()
+  const now = chosen(field)
+  // Such as Ctrl without a key yet, or back to how it was.
+  if (!waiting && now === saved[field]) return say(field)
+  save(field, now)
+}
+function buildKeys(field) {
+  const { mods } = keys[field]
+  $(field).replaceChildren(
     ...Object.entries(MODS[info.system]).map(([value, name]) => make('button', name, {
       type: 'button', value,
-      onclick() { mods.delete(value) || mods.add(value); hotkeyChanged() },
+      onclick() { mods.delete(value) || mods.add(value); keysChanged(field) },
     })),
-    make('select', '', { ariaLabel: 'Key', onchange() { key = this.value; hotkeyChanged() } }),
+    make('select', '', { ariaLabel: 'Key', onchange() { keys[field].key = this.value; keysChanged(field) } }),
   )
-  $('keys').lastChild.append(...KEYS.map(k => make('option', keyName(k), { value: k })))
+  if (field === 'push_to_talk') $(field).lastChild.append(make('option', 'Off', { value: '' }))
+  $(field).lastChild.append(...KEYS.map(k => make('option', keyName(k), { value: k })))
 }
 
 let languages
@@ -242,10 +265,12 @@ for (const b of $('memory').querySelectorAll('button')) b.onclick = () => {
 
 async function load() {
   try { info = await (await ask('settings')).json() } catch { return lost() }
-  saved = { hotkey: info.hotkey, languages: info.languages, names: info.names, free_memory: info.free_memory, free_after: info.free_after }
-  mods = new Set(info.hotkey.split('+'))
-  key = [...mods].pop()
-  mods.delete(key)
+  saved = { hotkey: info.hotkey, push_to_talk: info.push_to_talk, languages: info.languages, names: info.names, free_memory: info.free_memory, free_after: info.free_after }
+  for (const field of ['hotkey', 'push_to_talk']) {
+    const mods = info[field].split('+'), key = mods.pop()
+    keys[field] = { mods: new Set(mods), key }
+    buildKeys(field)
+  }
   languages = info.languages
   freeMemory = info.free_memory
   freeAfter = info.free_after
@@ -253,7 +278,7 @@ async function load() {
   $('file').textContent = `These settings are in ${info.file}`
   $('notice').textContent = `Spike can't use the settings file, so these are the usual settings. ${info.trouble} If you change something here, Spike starts a new file and keeps yours as config.old.toml.`
   $('notice').hidden = !info.trouble
-  buildKeys(); drawHotkey(); drawLanguages(); drawNames(); drawMemory()
+  drawKeys(); drawLanguages(); drawNames(); drawMemory()
   for (const field in HINTS) say(field)
   $('all').hidden = false
 }

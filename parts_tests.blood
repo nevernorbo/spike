@@ -24,8 +24,10 @@ test "settings" {
     assert s.names == ["Zoë", "Blood"]
     // Settings files from before this setting don't have it.
     assert s.free_memory && s.free_after == 1
+    assert s.push_to_talk is .None
+    assert Settings.parse("push_to_talk = 'F9'")?.held_text() == "f9"
     assert !Settings.parse("free_memory = false")?.free_memory
-    for bad in ["languages = ['xx']", "languages = [1]", "hotkey = 'h'", "hotkey = ", "free_memory = 'no'", "free_after = 0", "free_after = -1", "free_after = 1441", "free_after = 1.5", "free_after = '5'"] {
+    for bad in ["languages = ['xx']", "languages = [1]", "hotkey = 'h'", "hotkey = ", "free_memory = 'no'", "free_after = 0", "free_after = -1", "free_after = 1441", "free_after = 1.5", "free_after = '5'", "push_to_talk = 'v'", "hotkey = 'f9'\npush_to_talk = 'f9'"] {
         assert (try Settings.parse(bad)).is_err()
     }
 }
@@ -100,7 +102,7 @@ test "the icon grows with the voice" {
 
 test "saving keeps the comments, and names with quotes in them" {
     let text = "# mine\nhotkey = 'f9' # quick\nlanguages = [\n  'nl', # first\n]\n"
-    let s = Settings { hotkey: Hotkey.parse("super+d")?, languages: ["en", "nl"], names: ["Zoë", "\"Q\" \\ Tab\t", "日本"], free_memory: false, free_after: 30 }
+    let s = Settings { hotkey: Hotkey.parse("super+d")?, languages: ["en", "nl"], names: ["Zoë", "\"Q\" \\ Tab\t", "日本"], push_to_talk: .Some(Hotkey.parse("ctrl+alt+space")?), free_memory: false, free_after: 30 }
     let out = s.write_into(text)?
     assert out.contains("# mine")
     assert out.contains("# quick")
@@ -109,20 +111,21 @@ test "saving keeps the comments, and names with quotes in them" {
     assert back.languages == s.languages
     assert back.names == s.names
     assert !back.free_memory && back.free_after == 30
+    assert back.push_to_talk == s.push_to_talk
 }
 
 test "the settings page saves what is right and refuses the rest" {
     provide { std.sys.MemFs } {
         let first = load_settings("c")?
         assert first.names.is_empty()
-        assert change("c", std.bytes.of_str("{\"hotkey\":\"ctrl+alt+d\",\"languages\":[\"nl\"],\"names\":[\" Zoë \",\"\"],\"free_memory\":false,\"free_after\":5}")) == ""
+        assert change("c", std.bytes.of_str("{\"hotkey\":\"ctrl+alt+d\",\"languages\":[\"nl\"],\"names\":[\" Zoë \",\"\"],\"free_memory\":false,\"push_to_talk\":\"\",\"free_after\":5}")) == ""
         let s = load_settings("c")?
         assert s.hotkey.text() == "ctrl+alt+d"
         assert s.languages == ["nl"]
         assert s.names == ["Zoë"]
         assert !s.free_memory && s.free_after == 5
         assert std.sys.Fs.read_text("c/config.toml")?.contains("# The languages you speak.")
-        for bad in ["{\"hotkey\":\"f9\",\"languages\":[\"nl\"],\"names\":[],\"free_memory\":true,\"free_after\":0}", "{\"hotkey\":\"d\",\"languages\":[\"nl\"],\"names\":[],\"free_memory\":true,\"free_after\":1}", "{\"hotkey\":\"f9\",\"languages\":[\"xx\"],\"names\":[],\"free_memory\":true,\"free_after\":1}", "{}", "x"] {
+        for bad in ["{\"hotkey\":\"f9\",\"languages\":[\"nl\"],\"names\":[],\"free_memory\":true,\"push_to_talk\":\"\",\"free_after\":0}", "{\"hotkey\":\"d\",\"languages\":[\"nl\"],\"names\":[],\"free_memory\":true,\"push_to_talk\":\"\",\"free_after\":1}", "{\"hotkey\":\"f9\",\"languages\":[\"xx\"],\"names\":[],\"free_memory\":true,\"push_to_talk\":\"\",\"free_after\":1}", "{}", "x"] {
             assert change("c", std.bytes.of_str(bad)) != ""
         }
         assert load_settings("c")?.hotkey.text() == "ctrl+alt+d"
@@ -135,7 +138,7 @@ test "a settings file Spike can't read is kept" {
         std.sys.Fs.make_dir_all("c")?
         std.sys.write_text("c/config.toml", "names = ['Zoë'\n")?
         assert shown("c", "m").trouble != ""
-        assert change("c", std.bytes.of_str("{\"hotkey\":\"f9\",\"languages\":[\"nl\"],\"names\":[],\"free_memory\":true,\"free_after\":1}")) == ""
+        assert change("c", std.bytes.of_str("{\"hotkey\":\"f9\",\"languages\":[\"nl\"],\"names\":[],\"free_memory\":true,\"push_to_talk\":\"\",\"free_after\":1}")) == ""
         assert std.sys.Fs.read_text("c/config.old.toml")? == "names = ['Zoë'\n"
         assert load_settings("c")?.hotkey.text() == "f9"
     }
@@ -157,6 +160,13 @@ test "the speech model leaves memory when the settings say so" {
     a.settings.free_memory = true
     a.session = .Some(Session { raw: 1 })
     assert a.keeps(999000) == .None
+}
+
+test "text that waits for the push-to-talk keys" {
+    let e = Edit {}.then(Edit { text: "I sea" }).then(Edit { erase: 1, text: "é it" })
+    assert e == Edit { text: "I seé it" }
+    assert e.then(Edit { erase: 4, text: "e" }) == Edit { text: "I see" }
+    assert Edit { text: "ab" }.then(Edit { erase: 3, text: "c" }) == Edit { erase: 1, text: "c" }
 }
 
 test "the page offers every language once" {

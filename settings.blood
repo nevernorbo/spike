@@ -5,6 +5,8 @@ pub struct Settings {
     hotkey: Hotkey
     languages: Vec<str>
     names: Vec<str> = []
+    /// Spike listens while these keys are held.
+    push_to_talk: Option<Hotkey> = .None
     /// Let go of the speech model after `free_after` minutes without listening. Loading it again takes a moment.
     free_memory: bool = true
     free_after: u64 = 1
@@ -28,6 +30,9 @@ pub fn first_file() -> str {
     """
     # Press this to start and stop. Use ctrl, alt, shift and super (the Windows or Command key) with a letter, digit, space or f1 to f12.
     hotkey = "${usual_hotkey()}"
+
+    # Or hold this while you speak, such as "f9" or "ctrl+alt+space". Leave it empty if you don't use it.
+    push_to_talk = ""
 
     # The languages you speak. The first one is on when Spike starts, and the icon switches between them.
     # README.md lists all of them.
@@ -64,7 +69,7 @@ pub fn Hotkey.parse(text: str) -> Hotkey fails { BadSettings } {
     }
     if h.key == 0 { fail BadSettings { why: "The hotkey \"$text\" has no key." } }
     // Shift alone would take the capital.
-    if (h.mods == 0 || h.mods == 4) && h.key < 256 { fail BadSettings { why: "Add ctrl or alt to the hotkey. With only \"$text\" you couldn't type that any more." } }
+    if (h.mods == 0 || h.mods == 4) && h.key < 256 { fail BadSettings { why: "Add ctrl or alt to it. With only \"$text\" you couldn't type that any more." } }
     h
 }
 
@@ -77,6 +82,15 @@ pub fn Hotkey.text(h: Hotkey) -> str {
     parts.push(if h.key > 256 { "f${h.key - 256}" } else if h.key == 32 { "space" } else { std.text.from_utf8_lossy([h.key.to_u8()]).lower() })
     std.text.join(parts, "+")
 }
+
+/// The push-to-talk keys, which may be left out.
+fn keys_to_hold(text: str) -> Option<Hotkey> fails { BadSettings } {
+    if text.trim() == "" { return .None }
+    .Some(Hotkey.parse(text)?)
+}
+
+/// The push-to-talk keys as the settings file writes them: empty if there are none.
+fn Settings.held_text(s: Settings) -> str { if s.push_to_talk is .Some(h) { h.text() } else { "" } }
 
 fn strings(doc: toml.Value, key: str) -> Vec<str> fails { BadSettings } {
     let out: Vec<str> = []
@@ -95,6 +109,8 @@ pub fn Settings.parse(text: str) -> Settings fails { BadSettings } {
         if model_for(l) is .None { fail BadSettings { why: "Spike doesn't know the language \"$l\"." } }
     }
     let hotkey = Hotkey.parse(doc.get_str("hotkey") ?? usual_hotkey())?
+    let push_to_talk = keys_to_hold(doc.get_str("push_to_talk") ?? "")?
+    if push_to_talk == .Some(hotkey) { fail BadSettings { why: "Starting and holding need different keys." } }
     let free_memory = match doc.get("free_memory") {
         .None => true,
         .Some(.Bool { v }) => v,
@@ -105,7 +121,7 @@ pub fn Settings.parse(text: str) -> Settings fails { BadSettings } {
         .Some(.Int { v }) => if v >= 1 && v <= LONGEST { v.to_u64() } else { fail BadSettings { why: "\"free_after\" has to be from 1 to $LONGEST minutes." } },
         _ => fail BadSettings { why: "\"free_after\" has to be a whole number of minutes." },
     }
-    Settings { hotkey, languages, names: strings(doc, "names")?, free_memory, free_after }
+    Settings { hotkey, languages, names: strings(doc, "names")?, push_to_talk, free_memory, free_after }
 }
 
 /// The folders for the settings and for the speech models.
@@ -126,6 +142,7 @@ fn quoted(list: Vec<str>) -> str { "[${std.text.join([std.json.encode(x) for x i
 /// The settings file with new settings in it. Everything else in it stays, such as comments.
 pub fn Settings.write_into(s: Settings, text: str) -> str fails { toml.EditError } {
     let out = toml.set_value(text, "hotkey", std.json.encode(s.hotkey.text()))?
+    out = toml.set_value(out, "push_to_talk", std.json.encode(s.held_text()))?
     out = toml.set_value(out, "languages", quoted(s.languages))?
     out = toml.set_value(out, "names", quoted(s.names))?
     out = toml.set_value(out, "free_memory", "${s.free_memory}")?

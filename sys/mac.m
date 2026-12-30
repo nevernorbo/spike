@@ -18,6 +18,7 @@ static NSStatusItem *item;
 static NSArray<NSString *> *languages;
 static uint32_t language;
 static NSTimeInterval hot_at;  // when the hotkey was last pressed, in seconds since the Mac started
+static bool talking;  // the keys for that are held
 
 static void push(uint32_t e) { if (last_event - first_event < 32) events[last_event++ % 32] = e; }
 // Ends the wait for an event.
@@ -107,7 +108,13 @@ void spike_menu(const uint8_t *names, size_t size, uint32_t on) {
 
 static OSStatus on_hotkey(EventHandlerCallRef next, EventRef e, void *none) {
     hot_at = NSProcessInfo.processInfo.systemUptime;
-    push(EV_TOGGLE);
+    EventHotKeyID id = {0};
+    GetEventParameter(e, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof id, NULL, &id);
+    bool pressed = GetEventKind(e) == kEventHotKeyPressed;
+    if (id.id == KEYS_TALK) {
+        talking = pressed;
+        push(pressed ? EV_TALK : EV_HUSH);
+    } else if (pressed) push(EV_TOGGLE);
     ring();
     return noErr;
 }
@@ -126,14 +133,16 @@ size_t spike_trouble(uint8_t *out, size_t size) {
     memcpy(out, trouble, n);
     return n;
 }
-bool spike_hotkey(uint32_t mods, uint32_t key) {
-    static EventHotKeyRef hot;
-    if (hot) UnregisterEventHotKey(hot);
-    hot = NULL;
+bool spike_hotkey(uint32_t which, uint32_t mods, uint32_t key) {
+    static EventHotKeyRef hot[2];
+    if (hot[which]) UnregisterEventHotKey(hot[which]);
+    hot[which] = NULL;
+    if (which == KEYS_TALK) talking = false;
+    if (!key) return true;
     UInt32 m = (mods & MOD_CTRL_ ? controlKey : 0) | (mods & MOD_ALT_ ? optionKey : 0) | (mods & MOD_SHIFT_ ? shiftKey : 0) | (mods & MOD_SUPER_ ? cmdKey : 0);
-    return RegisterEventHotKey(key_code(key), m, (EventHotKeyID){'spik', 1}, GetApplicationEventTarget(), 0, &hot) == noErr;
+    return RegisterEventHotKey(key_code(key), m, (EventHotKeyID){'spik', which}, GetApplicationEventTarget(), 0, &hot[which]) == noErr;
 }
-bool spike_open(uint32_t mods, uint32_t key) {
+bool spike_open(void) {
     [NSApplication sharedApplication];
     if (!open_door()) return false;
     // No icon in the Dock.
@@ -145,9 +154,8 @@ bool spike_open(uint32_t mods, uint32_t key) {
     item.button.target = target;
     item.button.action = @selector(click:);
     [item.button sendActionOn:NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp];
-    EventTypeSpec kind = {kEventClassKeyboard, kEventHotKeyPressed};
-    InstallApplicationEventHandler(on_hotkey, 1, &kind, NULL, NULL);
-    if (!spike_hotkey(mods, key)) strlcpy(trouble, "Another program already uses the hotkey. Pick a different one in the settings.\n", sizeof trouble);
+    EventTypeSpec kinds[] = {{kEventClassKeyboard, kEventHotKeyPressed}, {kEventClassKeyboard, kEventHotKeyReleased}};
+    InstallApplicationEventHandler(on_hotkey, 2, kinds, NULL, NULL);
     // macOS asks the user, who has to allow it once.
     if (!AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef) @{(__bridge id)kAXTrustedCheckOptionPrompt: @YES}))
         strlcat(trouble, "Allow Spike under System Settings, Privacy & Security, Accessibility. Without it, Spike can't type.", sizeof trouble);
@@ -240,7 +248,7 @@ bool spike_moved(void) {
     const CGEventType KINDS[] = {kCGEventKeyDown, kCGEventLeftMouseDown, kCGEventRightMouseDown};
     for (int i = 0; i < 3; i++) {
         NSTimeInterval at = now - CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateHIDSystemState, KINDS[i]);
-        if (at > asked && !(KINDS[i] == kCGEventKeyDown && fabs(at - hot_at) < 0.1)) moved = true;
+        if (at > asked && !(KINDS[i] == kCGEventKeyDown && (talking || fabs(at - hot_at) < 0.1))) moved = true;
     }
     asked = now;
     pid_t in_front = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;

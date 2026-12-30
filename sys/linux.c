@@ -117,8 +117,8 @@ FN(int, XQueryPointer, void *, unsigned long, unsigned long *, unsigned long *, 
 FN(int, XTestFakeKeyEvent, void *, unsigned, int, unsigned long);
 
 static void *x;
-static unsigned hot_code;
-static bool hot_down, x_failed, moved;
+static struct { unsigned code, mods; bool down; } hot[2];  // by KEYS_
+static bool x_failed, moved;
 static unsigned long focus;
 static int spare;  // a key without a meaning, which we lend to characters that have no key
 
@@ -146,18 +146,22 @@ static bool open_x(void) {
     return true;
 }
 
-static bool grab(uint32_t mods, uint32_t key) {
-    XUngrabKey(x, 0, 1 << 15, XDefaultRootWindow(x));  // any key, with anything held
-    hot_down = false;
+static bool grab(uint32_t which, uint32_t mods, uint32_t key) {
     // Shift, Control, Mod1 (Alt) and Mod4 (Super), as X11 numbers them.
-    unsigned m = (mods & MOD_SHIFT_ ? 1 : 0) | (mods & MOD_CTRL_ ? 4 : 0) | (mods & MOD_ALT_ ? 8 : 0) | (mods & MOD_SUPER_ ? 64 : 0);
-    hot_code = XKeysymToKeycode(x, key > 256 ? 0xffbd + key - 256 : key >= 'A' && key <= 'Z' ? key + 32 : key);
+    hot[which].mods = (mods & MOD_SHIFT_ ? 1 : 0) | (mods & MOD_CTRL_ ? 4 : 0) | (mods & MOD_ALT_ ? 8 : 0) | (mods & MOD_SUPER_ ? 64 : 0);
+    hot[which].code = !key ? 0 : XKeysymToKeycode(x, key > 256 ? 0xffbd + key - 256 : key >= 'A' && key <= 'Z' ? key + 32 : key);
     XkbSetDetectableAutoRepeat(x, 1, NULL);
-    x_failed = false;
-    // Caps Lock (2) and Num Lock (16) must not matter.
-    for (int i = 0; i < 4; i++) XGrabKey(x, hot_code, m | (i & 1 ? 2 : 0) | (i & 2 ? 16 : 0), XDefaultRootWindow(x), 0, 1, 1);
-    XSync(x, 0);
-    return hot_code && !x_failed;
+    XUngrabKey(x, 0, 1 << 15, XDefaultRootWindow(x));  // any key, with anything held
+    bool ok = true;
+    for (uint32_t w = 0; w < 2; w++) {
+        hot[w].down = false;
+        x_failed = false;
+        // Caps Lock (2) and Num Lock (16) must not matter.
+        for (int i = 0; i < 4 && hot[w].code; i++) XGrabKey(x, hot[w].code, hot[w].mods | (i & 1 ? 2 : 0) | (i & 2 ? 16 : 0), XDefaultRootWindow(x), 0, 1, 1);
+        XSync(x, 0);
+        if (w == which) ok = !key || (hot[w].code && !x_failed);
+    }
+    return ok;
 }
 
 static bool is_mod(int code) {
@@ -179,7 +183,7 @@ static void x_watch(void) {
     char keys[32];
     XQueryKeymap(x, keys);
     for (int k = 8; k < 256; k++)
-        if (keys[k / 8] >> k % 8 & 1 && k != (int)hot_code && !is_mod(k)) moved = true;
+        if (keys[k / 8] >> k % 8 & 1 && k != (int)hot[0].code && k != (int)hot[1].code && !is_mod(k)) moved = true;
     unsigned long root, child, now;
     int a, b;
     unsigned mask = 0;
@@ -243,8 +247,14 @@ static void read_x(void) {
     while (XPending(x)) {
         Event e;
         XNextEvent(x, &e);
-        if (e.type == 2 && e.key.code == hot_code && !hot_down) hot_down = true, push(EV_TOGGLE);
-        if (e.type == 3 && e.key.code == hot_code) hot_down = false;
+        // The same key can be in both, with other keys held. Caps Lock and Num Lock don't count.
+        for (int w = 0; w < 2; w++) {
+            if (e.type == 2 && e.key.code == hot[w].code && (e.key.state & 0x4d) == hot[w].mods && !hot[w].down) hot[w].down = true, push(w == KEYS_TALK ? EV_TALK : EV_TOGGLE);
+            if (e.type == 3 && e.key.code == hot[w].code && hot[w].down) {
+                hot[w].down = false;
+                if (w == KEYS_TALK) push(EV_HUSH);
+            }
+        }
     }
 }
 
@@ -614,14 +624,14 @@ void spike_menu(const uint8_t *names, size_t size, uint32_t on) { (void)names, (
 
 // ---- Everything together ----
 
-bool spike_hotkey(uint32_t mods, uint32_t key) { return !x || getenv("WAYLAND_DISPLAY") || grab(mods, key); }
-bool spike_open(uint32_t mods, uint32_t key) {
+bool spike_hotkey(uint32_t which, uint32_t mods, uint32_t key) { return !x || getenv("WAYLAND_DISPLAY") || grab(which, mods, key); }
+bool spike_open(void) {
     if (!open_door()) return false;
     setsockopt(door, SOL_SOCKET, SO_PASSCRED, &(int){1}, sizeof(int));
     bell = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     bool wayland = getenv("WAYLAND_DISPLAY");
     open_wayland();
-    if (open_x() && !spike_hotkey(mods, key)) complain("Another program already uses the hotkey. Pick a different one with: spike settings");
+    open_x();
     if (wayland) complain("Wayland gives programs no hotkeys. In your desktop's settings, let a key run: spike toggle");
     if (wayland && !board) complain(x ? "This desktop only lets Spike type into X11 programs." : "This desktop doesn't let programs type.");
     if (!wayland && !x) complain("There is no desktop to type into.");

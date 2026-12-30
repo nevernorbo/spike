@@ -24,7 +24,7 @@ To remove Spike on Windows, use its list of installed apps. That also deletes th
 ## Use it
 
 Start Spike and press the hotkey: `Win+H` on Windows (instead of Windows' own dictation), `Super+H` on Linux with X11, `Ctrl+Option+H` on a Mac.
-Press it again to stop. Clicking the icon does the same. The other mouse button gives the languages and, on Windows and macOS, the settings.
+Press it again to stop. Or pick push-to-talk keys in the settings: then Spike listens while you hold them. Clicking the icon does the same. The other mouse button gives the languages and, on Windows and macOS, the settings.
 
 The first time you use a language, its model is downloaded: 30 to 40 MB, from Hugging Face.
 
@@ -32,7 +32,7 @@ The first time you use a language, its model is downloaded: 30 to 40 MB, from Hu
 |---|---|
 | Windows 10 and 11 | Everything. Programs that run as administrator only accept text if Spike does too. |
 | Linux, X11 | Everything |
-| Linux, Wayland: Hyprland, Sway and others with the virtual keyboard protocol | Typing. Let your desktop run `spike toggle` for a key of your choice, such as `bind = SUPER, H, exec, spike toggle` in Hyprland. |
+| Linux, Wayland: Hyprland, Sway and others with the virtual keyboard protocol | Typing. Let your desktop run `spike toggle` for a key of your choice, such as `bind = SUPER, H, exec, spike toggle` in Hyprland. For push to talk, let the key run `spike talk` when it goes down (`bind`) and `spike hush` when it comes up (`bindr`). |
 | Linux, GNOME on Wayland | Only typing into X11 programs |
 | macOS 15 on Apple Silicon | New, and little used so far. Allow Spike to use the microphone and Accessibility. |
 
@@ -40,7 +40,7 @@ The icon on Linux needs a panel that shows tray icons: KDE, Waybar, or GNOME wit
 
 ## Settings
 
-On Windows and macOS, pick "Settings" in the icon's menu. On Linux, run `spike settings`. A page opens in your browser where you choose the hotkey, languages, names and whether Spike frees its memory while it waits.
+On Windows and macOS, pick "Settings" in the icon's menu. On Linux, run `spike settings`. A page opens in your browser where you choose the hotkey, push-to-talk keys, languages, names and whether Spike frees its memory while it waits.
 Changes are saved and used at once; names from the next time you start listening.
 
 Only your own computer can reach that page, at an address with a random code in it. The program behind it stops a minute and a half after you close the page, or after half an hour without it.
@@ -49,6 +49,7 @@ The page changes `config.toml`, in `%APPDATA%\Spike` on Windows and `~/.config/s
 
 ```toml
 hotkey = "super+h"
+push_to_talk = "f9"
 languages = ["en"]
 names = ["Zoë", "Hyprland"]
 free_memory = true
@@ -93,6 +94,8 @@ A tag such as `v0.1.0` makes GitHub build and publish a release. Change the vers
 
 - tinyasr changes its mind while you speak. Spike types a word once two guesses in a row agree on it, about a third of a second after you say it.
   Commas, capitals and the full stop are put right when the sentence ends.
+- With push-to-talk keys such as `Ctrl+Alt+Space`, the text appears when you let go, because letters typed while you hold Ctrl would press shortcuts.
+  With a single key such as `F9` it appears while you speak. On Linux it always waits.
 - That sometimes means deleting a few characters. If you click, type or switch windows in between, Spike no longer deletes anything in that sentence.
   On Wayland it can't know that, so there it never deletes.
 - Spike never presses Enter.
