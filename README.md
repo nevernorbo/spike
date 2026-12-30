@@ -80,6 +80,7 @@ A tag such as `v0.1.0` makes GitHub build and publish a release. Change the vers
 |---|---|
 | `typist.blood` | Decides what to type, and when |
 | `ear.blood` | Talks to tinyasr and reads its answers |
+| `slow.blood` | Slows speech down for tinyasr, which then understands fast speech better |
 | `models.blood` | The speech models: which one for which language, downloading, checking |
 | `settings.blood` | The settings file |
 | `page.blood`, `page_html.blood` | The settings page: the small web server, and the page itself |
@@ -96,4 +97,4 @@ A tag such as `v0.1.0` makes GitHub build and publish a release. Change the vers
   On Wayland it can't know that, so there it never deletes.
 - Spike never presses Enter.
 - While listening it uses about half a processor core, up to one in long sentences. While waiting it uses none.
-- Not every model can tell when a sentence ends. Then the full stop comes after 1.6 seconds of silence.
+- Not every model can tell when a sentence ends. Then the full stop comes after 1.3 seconds of silence.

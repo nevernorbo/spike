@@ -171,3 +171,47 @@ test "the installer knows itself by its name" {
     assert is_setup("C:\\Users\\x\\Downloads\\Spike-Setup (1).exe")
     assert !is_setup("C:\\setup\\spike.exe")
 }
+
+/// A tone of `hertz`, `n` samples long.
+fn tone(hertz: f32, n: u64) -> Vec<f32> { [0.5 * std.f32.sin(6.2831853 * hertz * i.to_f32() / 16000.0) for i in 0..n] }
+
+/// How often the sound goes up through zero: once in each wave.
+fn waves(sound: Vec<f32>) -> u64 {
+    let n = 0u64
+    for i in 1..sound.len() { if sound[i - 1] < 0.0 && sound[i] >= 0.0 { n += 1 } }
+    n
+}
+
+test "slowed speech is 1.2 times as long, as high and as loud" {
+    for hertz in [90.0f32, 150.0f32, 230.0f32] {
+        let s = Slower {}
+        let out = s.push(tone(hertz, 16000))
+        for x in s.finish() { out.push(x) }
+        assert out.len() >= 19200 && out.len() < 20400
+        let middle = [out[i] for i in 1000..17000]
+        let n = waves(middle).to_f32()
+        assert n > hertz * 0.97 && n < hertz * 1.03
+        let most: f32 = 0.0
+        for x in middle { most = std.f32.max(most, std.f32.abs(x)) }
+        assert most > 0.45 && most < 0.55
+    }
+}
+
+test "slowing down doesn't depend on how the sound arrives" {
+    let sound = tone(140.0, 8000)
+    for i in 0..sound.len() { sound[i] = sound[i] * (i % 1700).to_f32() / 1700.0 }
+    let whole = Slower {}
+    let a = whole.push(sound)
+    let bits = Slower {}
+    let b: Vec<f32> = []
+    let at = 0u64
+    while at < sound.len() {
+        let end = std.num.min(at + 1 + at % 611, sound.len())
+        for x in bits.push(sound.view_of()[at..end]) { b.push(x) }
+        at = end
+    }
+    assert a == b
+    assert bits.said.len() < 1200
+    let nothing = Slower {}
+    assert nothing.finish().len() > 0
+}

@@ -58,6 +58,7 @@ struct App {
     /// When Spike last listened, in milliseconds.
     used: u64 = 0
     session: Option<Session> = .None
+    slower: Slower = Slower {}
     typist: Typist = Typist {}
     /// Samples heard in this session.
     heard: u64 = 0
@@ -165,6 +166,7 @@ fn App.start(mut a: App) needs { Desktop, Tiny, std.sys.Fs, std.sys.Process, std
         // Spoken again without touching anything: go on behind the last sentence.
         a.typist = Typist { after: a.typist.after && !Desktop.moved() }
         a.heard = 0
+        a.slower = Slower {}
     } catch {
         Deaf { why } => a.fail_start("The speech model doesn't load: $why"),
         Damaged { name } => a.fail_start("The download of $name arrived damaged. Try again."),
@@ -200,7 +202,7 @@ fn App.hear(mut a: App) needs { Desktop, Tiny } {
         a.heard += n
         // Ten pictures a second. The panel has other things to do.
         if a.heard / (RATE / 10) != (a.heard - n) / (RATE / 10) { a.show(Mood.Listening { loud: loudness(sound.view_of()[0..n]) }) }
-        a.take(Tiny.push(s, sound.view_of()[0..n]).to_str() ?? "[]")
+        a.take(Tiny.push(s, a.slower.push(sound.view_of()[0..n])).to_str() ?? "[]")
     }
 }
 
@@ -208,6 +210,7 @@ fn App.stop(mut a: App) needs { Desktop, Tiny } {
     let _ = Desktop.listen(false)
     a.hear()
     if a.session is .Some(s) {
+        a.take(Tiny.push(s, a.slower.finish()).to_str() ?? "[]")
         a.take(Tiny.finish(s).to_str() ?? "[]")
         Tiny.close(s)
     }
@@ -282,6 +285,7 @@ fn hear_file(path: str, lang: str, dir: str) -> str needs { Tiny, std.sys.Fs } f
     let file = std.sys.Fs.read(path)?
     let s = open_session(load(lang, dir)?, lang, "")?
     let t = Typist {}
+    let slower = Slower {}
     let text = ""
     let at = 44u64
     let heard = 0u64
@@ -294,9 +298,10 @@ fn hear_file(path: str, lang: str, dir: str) -> str needs { Tiny, std.sys.Fs } f
         }
         heard += sound.len()
         let last = sound.is_empty()
-        let json = (if last { Tiny.finish(s) } else { Tiny.push(s, sound) }).to_str()?
+        let events = read_events(Tiny.push(s, if last { slower.finish() } else { slower.push(sound) }).to_str()?)?
+        if last { events.append_move(read_events(Tiny.finish(s).to_str()?)?) }
         let now = heard.to_f64() / RATE.to_f64()
-        let edits = [t.hear(h, now) for h in read_events(json)?]
+        let edits = [t.hear(h, now) for h in events]
         edits.push(t.wait(now))
         for e in edits {
             let end = text.len()

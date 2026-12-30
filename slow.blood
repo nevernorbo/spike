@@ -1,0 +1,79 @@
+/// Slows speech down before tinyasr hears it, without making the voice lower. Fast speech is recognised much better so.
+///
+/// Speech is cut into short overlapping frames, which are laid out a bit further apart than they were. Each frame is
+/// taken from where it best continues the one before it, so the waves of the voice still line up (this is WSOLA).
+namespace spike
+
+/// Samples in a frame: 30 ms.
+const FRAME: u64 = 480
+/// Frames start this many samples apart in what tinyasr hears, and STEP apart in what was said: 1.2 times slower.
+const HOP: u64 = 240
+const STEP: u64 = 200
+/// How far from its place a frame may be taken. Covers one wave of a low voice.
+const SEARCH: u64 = 120
+
+pub struct Slower {
+    /// What was said and is still needed.
+    said: Vec<f32> = []
+    /// Where in `said` the next frame belongs, and where the sound goes on that the last frame started.
+    at: u64 = 0
+    after: u64 = 0
+    /// The second half of the last frame, fading out. Empty before the first one.
+    fading: Vec<f32> = []
+}
+
+/// How strong a frame is at sample `i`. Two overlapping frames add up to 1.
+fn strength(i: u64) -> f32 { 0.5 - 0.5 * std.f32.cos(6.2831853 * (i.to_f32() + 0.5) / FRAME.to_f32()) }
+
+/// Where near `at` the sound is most like what came right after the last frame.
+fn Slower.best(s: Slower) -> u64 {
+    let best = s.at
+    let most: f32 = -1.0e30
+    for from in s.at - SEARCH..s.at + SEARCH + 1 {
+        let same: f32 = 0.0
+        let power: f32 = 0.000001
+        // Every other sample is enough to compare.
+        for i in 0..FRAME / 2 {
+            let x = s.said[from + 2 * i]
+            same += x * s.said[s.after + 2 * i]
+            power += x * x
+        }
+        let score = same / std.f32.sqrt(power)
+        if score > most { most = score; best = from }
+    }
+    best
+}
+
+/// Takes in sound and returns what is ready of it, slowed down. The last 40 ms or so wait for what comes next.
+pub fn Slower.push(mut s: Slower, sound: [f32]) -> Vec<f32> {
+    for x in sound { s.said.push(x) }
+    let out: Vec<f32> = []
+    while s.said.len() >= std.num.max(s.at + SEARCH, s.after) + FRAME {
+        let from = if s.fading.is_empty() { 0 } else { s.best() }
+        for i in 0..HOP {
+            let x = s.said[from + i]
+            out.push(if s.fading.is_empty() { x } else { s.fading[i] + x * strength(i) })
+        }
+        let rest: Vec<f32> = Vec.with_capacity<f32>(HOP)
+        for i in HOP..FRAME { rest.push(s.said[from + i] * strength(i)) }
+        s.fading = move rest
+        s.at += STEP
+        s.after = from + HOP
+    }
+    // Forget what no frame can need any more.
+    if s.at > SEARCH {
+        let gone = std.num.min(s.at - SEARCH, s.after)
+        let keep = Vec.with_capacity<f32>(s.said.len() - gone)
+        for i in gone..s.said.len() { keep.push(s.said[i]) }
+        s.said = move keep
+        s.at -= gone
+        s.after -= gone
+    }
+    out
+}
+
+/// The end of the sound: returns what was still waiting.
+pub fn Slower.finish(mut s: Slower) -> Vec<f32> {
+    let silence: Vec<f32> = Vec.filled<f32>(SEARCH + HOP + FRAME, 0.0)
+    s.push(silence.view_of())
+}

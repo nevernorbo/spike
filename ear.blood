@@ -19,6 +19,7 @@ extern service Tiny {
 
 /// Samples per second that tinyasr wants.
 pub const RATE: u64 = 16000
+/// The times in tinyasr's answers, and so these, are in the sound it hears, which is slower than what was said.
 /// The first guess at a sentence, from a fraction of a second of sound, can be any word at all. So a guess only counts once
 /// it covers this many seconds.
 const FIRST_GUESS_SECS: f64 = 0.35
