@@ -23,7 +23,7 @@ test "settings" {
     assert s.hotkey == Hotkey { mods: 3, key: 68 }
     assert s.names == ["Zoë", "Blood"]
     // Settings files from before this setting don't have it.
-    assert s.free_memory && s.free_after == 1
+    assert s.free_memory && s.free_after == 5
     assert s.push_to_talk is .None
     assert Settings.parse("push_to_talk = 'F9'")?.held_text() == "f9"
     assert !Settings.parse("free_memory = false")?.free_memory
@@ -148,6 +148,7 @@ test "the speech model leaves memory when the settings say so" {
     let settings = Settings.parse("")?
     let a = App { settings, conf: "", dir: "", used: 5000 }
     assert a.keeps(5000) == .None
+    a.settings.free_after = 1
     a.model = .Some(Model { raw: 1 })
     assert a.keeps(5000) == .Some(60000)
     assert a.keeps(64000) == .Some(1000)

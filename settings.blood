@@ -9,7 +9,7 @@ pub struct Settings {
     push_to_talk: Option<Hotkey> = .None
     /// Let go of the speech model after `free_after` minutes without listening. Loading it again takes a moment.
     free_memory: bool = true
-    free_after: u64 = 1
+    free_after: u64 = 5
 }
 
 /// `mods` adds up Ctrl (1), Alt (2), Shift (4) and Super (8). `key` is a capital letter, a digit, a space, or 256 + n for Fn.
@@ -43,7 +43,7 @@ pub fn first_file() -> str {
 
     # Free most of Spike's memory after this many minutes without listening. With false it keeps the speech model ready.
     free_memory = true
-    free_after = 1
+    free_after = 5
 
     """
 }
@@ -117,7 +117,7 @@ pub fn Settings.parse(text: str) -> Settings fails { BadSettings } {
         _ => fail BadSettings { why: "\"free_memory\" has to be true or false, without quotes." },
     }
     let free_after = match doc.get("free_after") {
-        .None => 1,
+        .None => 5,
         .Some(.Int { v }) => if v >= 1 && v <= LONGEST { v.to_u64() } else { fail BadSettings { why: "\"free_after\" has to be from 1 to $LONGEST minutes." } },
         _ => fail BadSettings { why: "\"free_after\" has to be a whole number of minutes." },
     }

@@ -53,7 +53,7 @@ push_to_talk = "f9"
 languages = ["en"]
 names = ["Zoë", "Hyprland"]
 free_memory = true
-free_after = 1
+free_after = 5
 ```
 
 `names` helps with names and rare words. `free_memory` lets go of the speech model after `free_after` minutes without listening, which is nearly all the memory Spike uses.
